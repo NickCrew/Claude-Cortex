@@ -123,7 +123,7 @@ review_provider_model() {
 
   case "$provider" in
     claude)
-      echo "${CLAUDE_MODEL:-opus}"
+      echo "${CLAUDE_MODEL:-sonnet}"
       ;;
     gemini)
       echo "${GEMINI_MODEL:-}"

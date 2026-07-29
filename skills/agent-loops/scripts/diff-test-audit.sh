@@ -28,7 +28,7 @@
 #   GEMINI_TIMEOUT           Timeout in seconds for Gemini (default: 300)
 #   CODEX_TIMEOUT            Timeout in seconds for Codex (default: 300)
 #   CLAUDE_MAX_BUDGET        Max spend in USD per Claude invocation (default: 2.00)
-#   CLAUDE_MODEL             Claude model override (default: opus)
+#   CLAUDE_MODEL             Claude model override (default: sonnet)
 #   GEMINI_MODEL             Optional Gemini model override
 #   CODEX_MODEL              Optional Codex model override
 #   AGENT_LOOPS_SECONDARY_PROVIDER Optional second auditor: claude|gemini|codex

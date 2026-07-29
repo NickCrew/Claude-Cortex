@@ -349,6 +349,51 @@ def test_review_provider_detect_self_uses_claude_cli_env_markers(
 
 
 @pytest.mark.unit
+def test_review_provider_model_defaults_claude_to_sonnet(tmp_path: Path) -> None:
+    env = os.environ.copy()
+    env.pop("CLAUDE_MODEL", None)
+
+    result = _run_provider_helper("review_provider_model claude", tmp_path, env)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "sonnet"
+
+
+@pytest.mark.unit
+def test_review_provider_run_uses_default_claude_model(tmp_path: Path) -> None:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    claude_log = tmp_path / "claude.log"
+    prompt = tmp_path / "prompt.md"
+    output = tmp_path / "output.md"
+    stderr_log = tmp_path / "stderr.log"
+    prompt.write_text("review this\n", encoding="utf-8")
+
+    _write_executable(
+        fake_bin / "claude",
+        f"""#!/usr/bin/env bash
+echo "$@" > "{claude_log}"
+cat >/dev/null
+echo "claude output"
+""",
+    )
+
+    env = os.environ.copy()
+    env["PATH"] = f"{fake_bin}:{env['PATH']}"
+    env["CLAUDE_CODE_OAUTH_TOKEN"] = "test-token"
+    env.pop("CLAUDE_MODEL", None)
+
+    result = _run_provider_helper(
+        f"PATH='{fake_bin}':\"$PATH\"; review_provider_run claude '{prompt}' '{output}' '{stderr_log}' 5",
+        tmp_path,
+        env,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "--model sonnet" in claude_log.read_text(encoding="utf-8")
+
+
+@pytest.mark.unit
 def test_review_provider_run_honors_gemini_model_env(tmp_path: Path) -> None:
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()

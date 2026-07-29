@@ -40,7 +40,7 @@
 # Environment:
 #   AGENT_LOOPS_LLM_PROVIDER          Default provider: auto|claude|gemini|codex
 #   SPECIALIST_REVIEW_PROVIDER        Override provider for this script only
-#   CLAUDE_MODEL                      Claude model override (default: opus)
+#   CLAUDE_MODEL                      Claude model override (default: sonnet)
 #   GEMINI_MODEL                      Gemini model override
 #   CODEX_MODEL                       Codex model override
 #   AGENT_LOOPS_SECONDARY_PROVIDER    Optional second reviewer: claude|gemini|codex

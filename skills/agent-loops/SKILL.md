@@ -253,7 +253,8 @@ Provider selection:
   family last, and uses the remaining provider in between.
 - Override per run with `--provider auto|claude|gemini|codex`.
 - Override by environment with `AGENT_LOOPS_LLM_PROVIDER` or `SPECIALIST_REVIEW_PROVIDER`.
-- Override provider models with `CLAUDE_MODEL`, `GEMINI_MODEL`, or `CODEX_MODEL`.
+- Claude defaults to the current `sonnet` alias. Override provider models with
+  `CLAUDE_MODEL`, `GEMINI_MODEL`, or `CODEX_MODEL`.
 - Enable a second reviewer with `AGENT_LOOPS_SECONDARY_PROVIDER=claude|gemini|codex`
   and optionally `AGENT_LOOPS_SECONDARY_MODEL=<model>`. Use
   `SPECIALIST_REVIEW_SECONDARY_PROVIDER` / `SPECIALIST_REVIEW_SECONDARY_MODEL`
