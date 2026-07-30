@@ -1,16 +1,15 @@
 ---
 name: root-cause-tracing
-description: Use when errors occur deep in execution and you need to trace back to find the original trigger - systematically traces bugs backward through call stack, adding instrumentation when needed, to identify source of invalid data or incorrect behavior
+description: Use when a symptom is observed at a distance from its source - a bad value, wrong state, or failure whose origin is upstream across calls, services, queues, databases, jobs, or deployments - and you need to trace backward through that chain to find the trigger, mechanism, and contributing conditions rather than patching where the symptom surfaced
 keywords:
-  - debugging
-  - incident analysis
-  - post-mortem
-  - root cause
-  - troubleshooting
-file_patterns:
-  - '**/bugs/**'
-  - '**/debug/**'
-  - '**/issues/**'
+  - deep stack
+  - wrong value origin
+  - upstream cause
+  - causal chain
+  - correlation id
+  - distributed trace
+  - state provenance
+  - test pollution
 confidence: 0.82
 ---
 
@@ -18,168 +17,174 @@ confidence: 0.82
 
 ## Overview
 
-Bugs often manifest deep in the call stack (git init in wrong directory, file created in wrong location, database opened with wrong path). Your instinct is to fix where the error appears, but that's treating a symptom.
+A symptom observed at point B is often caused by something that happened at
+point A, one or more boundaries upstream: a function call, a service
+request, a queued message, a database write, a scheduled job, a
+configuration change, or a deployment. Fixing at B treats the symptom.
+Tracing to A and fixing there (while still validating at B) fixes the cause.
 
-**Core principle:** Trace backward through the call chain until you find the original trigger, then fix at the source.
+**Core principle:** Trace backward, one boundary at a time, recording
+evidence at each step, until the chain from trigger to symptom is supported
+by what you actually observed — not by what seems plausible.
 
 ## When to Use
 
-```dot
-digraph when_to_use {
-    "Bug appears deep in stack?" [shape=diamond];
-    "Can trace backwards?" [shape=diamond];
-    "Fix at symptom point" [shape=box];
-    "Trace to original trigger" [shape=box];
-    "BETTER: Also add defense-in-depth" [shape=box];
+Use when:
+- The symptom appears somewhere other than where the bad value or state
+  originated.
+- The call chain, service chain, or data lineage is not immediately obvious
+  from the error site.
+- You need to identify which upstream call, event, deploy, or config change
+  introduced bad state.
 
-    "Bug appears deep in stack?" -> "Can trace backwards?" [label="yes"];
-    "Can trace backwards?" -> "Trace to original trigger" [label="yes"];
-    "Can trace backwards?" -> "Fix at symptom point" [label="no - dead end"];
-    "Trace to original trigger" -> "BETTER: Also add defense-in-depth";
-}
+**Do not use** when the cause is visible in the same function or the same
+few lines as the symptom — there is no chain to trace, and invoking this
+workflow only adds overhead. Fix it directly.
+
+## The Tracing Workflow
+
+### 1. Capture the Symptom
+
+Record precisely, before doing anything else:
+- The exact error or observed behavior (verbatim message, not a paraphrase).
+- Affected scope (one user, one tenant, all traffic, one region).
+- Time window (when it started, whether it's ongoing or historical).
+- Environment and version (prod/stage/dev, deploy SHA or release tag).
+- Reproduction status (reliably reproducible, intermittent, or one-off).
+
+### 2. Find the Immediate Mechanism
+
+What operation, directly and without any intermediate step, produced the
+symptom? Read the actual code or query at the failure site — not what you
+assume it does.
+
+### 3. Trace One Boundary Upstream
+
+Follow the value, request, event, state transition, deployment, or
+configuration to whatever produced it: the caller, the upstream service, the
+message producer, the job that wrote the row, the config source, or the
+release that shipped the change. Move exactly one boundary per step — don't
+skip ahead on assumption.
+
+### 4. Record Boundary Evidence
+
+At each boundary, capture in the evidence ledger:
+
+| Field | What to record |
+|---|---|
+| Source | The specific function, service, job, or commit |
+| Timestamp | When this boundary produced the value/event/change |
+| Identifier | Request ID, correlation ID, transaction ID, or commit SHA |
+| Observed input | What this boundary received |
+| Observed output | What this boundary produced |
+| Confidence | Confirmed by log/data, or inferred |
+
+### 5. Repeat Until the Chain Is Supported
+
+Continue tracing through calls, services, queues, databases, scheduled jobs,
+and release state until you reach a boundary where the evidence stands on
+its own — a config value that was wrong, a deploy that changed behavior, an
+upstream caller that passed bad input. Distributed systems commonly require
+crossing several of these boundary types in one trace; see
+`references/distributed-boundaries.md` for a worked multi-service example.
+
+### 6. Handle Dead Ends Safely
+
+If a boundary can't be confirmed (missing logs, no correlation ID, data
+already overwritten), do one of the following — never assume:
+- Add bounded, read-only-first instrumentation at that specific boundary
+  (see Instrumentation Safety below), then re-run and re-check.
+- Look for another source of truth at the same boundary (backup, replica,
+  audit table, alternate log stream).
+- Report the evidence gap explicitly: state what you tried, what's missing,
+  and what would resolve it. An unconfirmed link in the chain is uncertainty,
+  not proof of either the upstream or the downstream side.
+
+**Never relabel uncertainty as proof.** "The chain probably continues this
+way" is not the same as "the chain continues this way, confirmed by X."
+
+### 7. State the Causal Chain
+
+Once the chain is supported, report it as separate parts, not one collapsed
+"root cause":
+- **Trigger** — what initiated the sequence (the input, event, deploy, or
+  change that started it).
+- **Mechanism** — how the trigger produced the observed symptom.
+- **Contributing conditions** — anything else that had to be true for the
+  trigger to reach the symptom (a missing check, a race window, a config
+  default).
+- **Detection/escape gap** — why this wasn't caught earlier (no validation
+  at that boundary, no alert, no test coverage).
+
+If evidence shows multiple contributing causes rather than one linear chain,
+report them as such. Don't compress interacting causes into a single cause
+to make the report tidier.
+
+### 8. Verify Forward
+
+Walk the chain forward from the confirmed trigger and show that it actually
+produces the observed symptom through the path you traced. If it doesn't
+reproduce the symptom, the chain is incomplete or wrong — go back to step 5.
+
+## Evidence Ledger Template
+
+```
+Symptom: <exact observed error/behavior>
+Scope: <affected users/tenants/traffic>  Window: <start> – <end/ongoing>
+
+Boundary 1: <source>
+  timestamp=<>  id=<correlation/request/commit id>
+  input=<>  output=<>  confidence=<confirmed|inferred>
+
+Boundary 2: <source>
+  ...
+
+Chain:
+  trigger=<>
+  mechanism=<>
+  contributing_conditions=<>
+  detection_gap=<>
+  evidence_for=<>  evidence_against=<>
 ```
 
-**Use when:**
-- Error happens deep in execution (not at entry point)
-- Stack trace shows long call chain
-- Unclear where invalid data originated
-- Need to find which test/code triggers the problem
+## Instrumentation Safety
 
-## The Tracing Process
+When manual tracing hits a dead end and you add instrumentation:
+- **Read-only first.** Prefer existing logs, metrics, traces, and read-only
+  queries before adding new logging or probes.
+- **Redact.** Never log tokens, credentials, full customer records, or
+  payment data. Log presence/absence (`token=SET`) or a hash, not the value.
+- **Bounded.** Scope instrumentation to the specific boundary under
+  investigation, and note how and when it will be removed (a follow-up
+  commit, a feature flag, a TTL).
+- **Least privilege.** Use read-only credentials wherever the data source
+  supports them; don't escalate access to add a trace.
+- **No production mutation.** Don't write, delete, or reset state to test
+  a theory. Investigate the state that exists.
 
-### 1. Observe the Symptom
-```
-Error: git init failed in /Users/jesse/project/packages/core
-```
+## Finding Which Test Causes State Pollution
 
-### 2. Find Immediate Cause
-**What code directly causes this?**
-```typescript
-await execFileAsync('git', ['init'], { cwd: projectDir });
-```
+When a test suite leaves behind unwanted files or state and it's unclear
+which test is responsible, use `scripts/find_polluter.py`:
 
-### 3. Ask: What Called This?
-```typescript
-WorktreeManager.createSessionWorktree(projectDir, sessionId)
-  → called by Session.initializeWorkspace()
-  → called by Session.create()
-  → called by test at Project.create()
-```
-
-### 4. Keep Tracing Up
-**What value was passed?**
-- `projectDir = ''` (empty string!)
-- Empty string as `cwd` resolves to `process.cwd()`
-- That's the source code directory!
-
-### 5. Find Original Trigger
-**Where did empty string come from?**
-```typescript
-const context = setupCoreTest(); // Returns { tempDir: '' }
-Project.create('name', context.tempDir); // Accessed before beforeEach!
-```
-
-## Adding Stack Traces
-
-When you can't trace manually, add instrumentation:
-
-```typescript
-// Before the problematic operation
-async function gitInit(directory: string) {
-  const stack = new Error().stack;
-  console.error('DEBUG git init:', {
-    directory,
-    cwd: process.cwd(),
-    nodeEnv: process.env.NODE_ENV,
-    stack,
-  });
-
-  await execFileAsync('git', ['init'], { cwd: directory });
-}
-```
-
-**Critical:** Use `console.error()` in tests (not logger - may not show)
-
-**Run and capture:**
 ```bash
-npm test 2>&1 | grep 'DEBUG git init'
+python3 skills/root-cause-tracing/scripts/find_polluter.py \
+  --check-path .tmp-export \
+  --test-dir . \
+  --pattern 'src/**/*.test.ts' \
+  --test-command 'npm test {test}'
 ```
 
-**Analyze stack traces:**
-- Look for test file names
-- Find the line number triggering the call
-- Identify the pattern (same test? same parameter?)
-
-## Finding Which Test Causes Pollution
-
-If something appears during tests but you don't know which test:
-
-Use the bisection script: @find-polluter.sh
-
-```bash
-./find-polluter.sh '.git' 'src/**/*.test.ts'
-```
-
-Runs tests one-by-one, stops at first polluter. See script for usage.
-
-## Real Example: Empty projectDir
-
-**Symptom:** `.git` created in `packages/core/` (source code)
-
-**Trace chain:**
-1. `git init` runs in `process.cwd()` ← empty cwd parameter
-2. WorktreeManager called with empty projectDir
-3. Session.create() passed empty string
-4. Test accessed `context.tempDir` before beforeEach
-5. setupCoreTest() returns `{ tempDir: '' }` initially
-
-**Root cause:** Top-level variable initialization accessing empty value
-
-**Fix:** Made tempDir a getter that throws if accessed before beforeEach
-
-**Also added defense-in-depth:**
-- Layer 1: Project.create() validates directory
-- Layer 2: WorkspaceManager validates not empty
-- Layer 3: NODE_ENV guard refuses git init outside tmpdir
-- Layer 4: Stack trace logging before git init
+This isolates each matching test file and checks for the pollution marker
+after each run, reporting the exact test and command that produced it. It
+fails distinctly on zero matches, on pollution that exists before the scan
+starts, and on a test-command failure (which is not the same thing as a
+polluter). See the script's `--help` for isolated single-test and
+prefix-bisection modes.
 
 ## Key Principle
 
-```dot
-digraph principle {
-    "Found immediate cause" [shape=ellipse];
-    "Can trace one level up?" [shape=diamond];
-    "Trace backwards" [shape=box];
-    "Is this the source?" [shape=diamond];
-    "Fix at source" [shape=box];
-    "Add validation at each layer" [shape=box];
-    "Bug impossible" [shape=doublecircle];
-    "NEVER fix just the symptom" [shape=octagon, style=filled, fillcolor=red, fontcolor=white];
-
-    "Found immediate cause" -> "Can trace one level up?";
-    "Can trace one level up?" -> "Trace backwards" [label="yes"];
-    "Can trace one level up?" -> "NEVER fix just the symptom" [label="no"];
-    "Trace backwards" -> "Is this the source?";
-    "Is this the source?" -> "Trace backwards" [label="no - keeps going"];
-    "Is this the source?" -> "Fix at source" [label="yes"];
-    "Fix at source" -> "Add validation at each layer";
-    "Add validation at each layer" -> "Bug impossible";
-}
-```
-
-**NEVER fix just where the error appears.** Trace back to find the original trigger.
-
-## Stack Trace Tips
-
-**In tests:** Use `console.error()` not logger - logger may be suppressed
-**Before operation:** Log before the dangerous operation, not after it fails
-**Include context:** Directory, cwd, environment variables, timestamps
-**Capture stack:** `new Error().stack` shows complete call chain
-
-## Real-World Impact
-
-From debugging session (2025-10-03):
-- Found root cause through 5-level trace
-- Fixed at source (getter validation)
-- Added 4 layers of defense
-- 1847 tests passed, zero pollution
+**Never fix just where the symptom appears.** Trace backward until the
+chain from trigger to symptom is supported by evidence, state trigger,
+mechanism, contributing conditions, and detection gap separately, and verify
+the chain reproduces the symptom before calling it done.
