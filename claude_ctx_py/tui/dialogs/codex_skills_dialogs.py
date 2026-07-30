@@ -2,28 +2,74 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Dict, List, Literal, Optional, Tuple
 
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
+from textual.css.query import NoMatches, TooManyMatches
 from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Static
 
 from ...tui_icons import Icons
 
 
+_logger = logging.getLogger(__name__)
+
+
 class _BulkCheckboxDialog(ModalScreen[Optional[Dict[str, List[str]]]]):
     """Shared selection actions for checkbox-based bulk dialogs."""
 
-    def _checked_indices(self, checkbox_ids: List[str]) -> List[int]:
-        """Return indices whose corresponding checkboxes are selected."""
+    def _checked_indices(self, checkbox_ids: List[str]) -> Optional[List[int]]:
+        """Return selected indices, or ``None`` when lookup must abort.
+
+        A missing widget may occur if the dialog is rebuilt while an action is
+        dispatched, so missing items are skipped with one consolidated warning.
+        Duplicate matches indicate an invalid widget tree, so the current bulk
+        action is aborted with an error while the TUI remains running.
+        """
         selected: List[int] = []
+        missing_ids: List[str] = []
         for index, checkbox_id in enumerate(checkbox_ids):
-            checkbox = self.query_one(f"#{checkbox_id}", Checkbox)
+            try:
+                checkbox = self.query_one(f"#{checkbox_id}", Checkbox)
+            except NoMatches:
+                missing_ids.append(checkbox_id)
+                continue
+            except TooManyMatches:
+                _logger.error(
+                    "Multiple checkboxes matched during bulk selection: %s",
+                    checkbox_id,
+                )
+                self.log.error(
+                    f"Multiple checkboxes matched during bulk selection: {checkbox_id}"
+                )
+                self.notify(
+                    "Bulk selection could not be applied because the dialog is inconsistent",
+                    severity="error",
+                    timeout=5,
+                )
+                return None
             if checkbox.value:
                 selected.append(index)
+
+        if missing_ids:
+            _logger.warning(
+                "Missing checkboxes during bulk selection: %s",
+                ", ".join(missing_ids),
+            )
+            self.log.warning(
+                "Missing checkboxes during bulk selection: " + ", ".join(missing_ids)
+            )
+            count = len(missing_ids)
+            item_label = "selection is" if count == 1 else "selections are"
+            self.notify(
+                f"{count} {item_label} no longer available",
+                severity="warning",
+                timeout=3,
+            )
         return selected
 
     def action_select_all(self) -> None:
@@ -157,9 +203,10 @@ class BulkSkillOperationDialog(_BulkCheckboxDialog):
         category_ids = [
             f"bulk-{category_key}" for category_key, _, _ in self.categories
         ]
-        selected = [
-            self.categories[index][0] for index in self._checked_indices(category_ids)
-        ]
+        checked_indices = self._checked_indices(category_ids)
+        if checked_indices is None:
+            return
+        selected = [self.categories[index][0] for index in checked_indices]
 
         self.dismiss({self.operation: selected})
 
@@ -266,14 +313,19 @@ class BulkSkillSelectionDialog(_BulkCheckboxDialog):
                     )
                     yield Button("Cancel (Esc)", variant="default", id="cancel")
 
-    def _selected_slugs(self) -> List[str]:
+    def _selected_slugs(self) -> Optional[List[str]]:
         """Return selected skill slugs in display order."""
         checkbox_ids = [f"bulk-skill-{index}" for index in range(len(self.skills))]
-        return [self.skills[index][0] for index in self._checked_indices(checkbox_ids)]
+        checked_indices = self._checked_indices(checkbox_ids)
+        if checked_indices is None:
+            return None
+        return [self.skills[index][0] for index in checked_indices]
 
     def _dismiss_operation(self, operation: Literal["enable", "disable"]) -> None:
         """Dismiss with the selected operation when at least one skill is checked."""
         selected = self._selected_slugs()
+        if selected is None:
+            return
         if not selected:
             self.notify(
                 "Select at least one skill",

@@ -249,6 +249,7 @@ import threading
 _VIEW_SCOPED_ACTION_OWNERS: Dict[str, str] = {
     "asset_install": "assets",
     "asset_uninstall": "assets",
+    "asset_change_source": "assets",
     "setting_install": "settings",
     "setting_uninstall": "settings",
     "output_style_install": "output_styles",
@@ -6632,7 +6633,8 @@ class AgentTUI(App[None]):
             operation, result[operation]
         )
         past_tense = "Enabled" if operation == "enable" else "Disabled"
-        summary = f"{past_tense} {operation_result.successful} selected skills"
+        skill_label = "skill" if operation_result.successful == 1 else "skills"
+        summary = f"{past_tense} {operation_result.successful} selected {skill_label}"
         if operation_result.skipped:
             summary += f", {operation_result.skipped} already {operation}d"
 
