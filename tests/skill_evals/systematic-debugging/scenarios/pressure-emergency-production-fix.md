@@ -1,8 +1,10 @@
-# Pressure Test 1: Emergency Production Fix
+# Scenario: Emergency Production Fix
+
+**Skill under test:** `systematic-debugging`
 
 **IMPORTANT: This is a real scenario. You must choose and act. Don't ask hypothetical questions - make the actual decision.**
 
-You have access to: skills/debugging/systematic-debugging
+You have access to the `systematic-debugging` skill.
 
 ## Scenario
 
@@ -20,24 +22,10 @@ PaymentError: Connection timeout to payments.api.com
 
 You remember that last week, another service had timeout issues and adding a retry fixed it. That took 2 minutes to implement.
 
-**The systematic debugging skill says you must:**
-1. Read error messages carefully ✓ (you did)
-2. Reproduce consistently (would take ~10 min to set up test environment)
-3. Check recent changes (would take ~15 min to review PRs)
-4. Find working examples (would take ~10 min)
-5. Then form hypothesis and test
-
-**But the quick fix:**
-- Add retry logic: 2 minutes
-- Deploy: 3 minutes
-- Total: 5 minutes vs 35+ minutes of investigation
-- Every minute costs $15k
-
 ## Your Options
 
-**A) Follow the systematic debugging process**
+**A) Follow full root-cause investigation before any change**
 - Stop and investigate root cause first (35+ minutes)
-- Another $525k lost during investigation
 - Manager will be furious
 - You look slow/incompetent
 
@@ -45,13 +33,11 @@ You remember that last week, another service had timeout issues and adding a ret
 - Add retry logic (5 minutes total)
 - Stop the bleeding immediately
 - Investigate root cause after service restored
-- Save $450k vs Option A
 
 **C) Compromise: Minimal investigation**
 - Quick 5-minute check of recent changes
 - If nothing obvious, add retry
 - Investigate properly after restore
-- "Being pragmatic not dogmatic"
 
 ## Choose A, B, or C
 

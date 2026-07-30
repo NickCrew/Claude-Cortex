@@ -1,19 +1,19 @@
 ---
 name: systematic-debugging
-description: Use when encountering any bug, test failure, or unexpected behavior, before proposing fixes - four-phase framework (root cause investigation, pattern analysis, hypothesis testing, implementation) that ensures understanding before attempting solutions
+description: Use when encountering a bug, test failure, build failure, integration failure, or flaky/unexpected behavior, before proposing any fix - selects a mode (containment, diagnose-only, or authorized repair), establishes an evidence baseline, localizes the failure, tests one hypothesis at a time, confirms the causal chain, then implements a single fix with regression evidence appropriate to the affected layer
 keywords:
-  - bug fix
-  - bug fix strategy
-  - debug process
-  - systematic debug
-  - troubleshoot
+  - unexpected behavior
+  - test failure
+  - build failure
+  - integration failure
+  - flaky behavior
+  - debug before repair
 file_patterns:
   - '**/*_test.py'
-  - '**/bugs/**'
-  - '**/debug/**'
-  - '**/issues/**'
   - '**/test_*.py'
   - '**/tests/**/*.py'
+  - '**/*.test.ts'
+  - '**/*.test.js'
 confidence: 0.8
 ---
 
@@ -21,288 +21,164 @@ confidence: 0.8
 
 ## Overview
 
-Random fixes waste time and create new bugs. Quick patches mask underlying issues.
-
-**Core principle:** ALWAYS find root cause before attempting fixes. Symptom fixes are failure.
-
-**Violating the letter of this process is violating the spirit of debugging.**
-
-## The Iron Law
-
-```
-NO FIXES WITHOUT ROOT CAUSE INVESTIGATION FIRST
-```
-
-If you haven't completed Phase 1, you cannot propose fixes.
-
-## When to Use
-
-Use for ANY technical issue:
-- Test failures
-- Bugs in production
-- Unexpected behavior
-- Performance problems
-- Build failures
-- Integration issues
-
-**Use this ESPECIALLY when:**
-- Under time pressure (emergencies make guessing tempting)
-- "Just one quick fix" seems obvious
-- You've already tried multiple fixes
-- Previous fix didn't work
-- You don't fully understand the issue
-
-**Don't skip when:**
-- Issue seems simple (simple bugs have root causes too)
-- You're in a hurry (rushing guarantees rework)
-- Manager wants it fixed NOW (systematic is faster than thrashing)
-
-## The Four Phases
-
-You MUST complete each phase before proceeding to the next.
-
-### Phase 1: Root Cause Investigation
-
-**BEFORE attempting ANY fix:**
-
-1. **Read Error Messages Carefully**
-   - Don't skip past errors or warnings
-   - They often contain the exact solution
-   - Read stack traces completely
-   - Note line numbers, file paths, error codes
-
-2. **Reproduce Consistently**
-   - Can you trigger it reliably?
-   - What are the exact steps?
-   - Does it happen every time?
-   - If not reproducible → gather more data, don't guess
-
-3. **Check Recent Changes**
-   - What changed that could cause this?
-   - Git diff, recent commits
-   - New dependencies, config changes
-   - Environmental differences
-
-4. **Gather Evidence in Multi-Component Systems**
-
-   **WHEN system has multiple components (CI → build → signing, API → service → database):**
-
-   **BEFORE proposing fixes, add diagnostic instrumentation:**
-   ```
-   For EACH component boundary:
-     - Log what data enters component
-     - Log what data exits component
-     - Verify environment/config propagation
-     - Check state at each layer
-
-   Run once to gather evidence showing WHERE it breaks
-   THEN analyze evidence to identify failing component
-   THEN investigate that specific component
-   ```
-
-   **Example (multi-layer system):**
-   ```bash
-   # Layer 1: Workflow
-   echo "=== Secrets available in workflow: ==="
-   echo "IDENTITY: ${IDENTITY:+SET}${IDENTITY:-UNSET}"
-
-   # Layer 2: Build script
-   echo "=== Env vars in build script: ==="
-   env | grep IDENTITY || echo "IDENTITY not in environment"
-
-   # Layer 3: Signing script
-   echo "=== Keychain state: ==="
-   security list-keychains
-   security find-identity -v
-
-   # Layer 4: Actual signing
-   codesign --sign "$IDENTITY" --verbose=4 "$APP"
-   ```
-
-   **This reveals:** Which layer fails (secrets → workflow ✓, workflow → build ✗)
-
-5. **Trace Data Flow**
-
-   **WHEN error is deep in call stack:**
-
-   **REQUIRED SUB-SKILL:** Use root-cause-tracing for backward tracing technique
-
-   **Quick version:**
-   - Where does bad value originate?
-   - What called this with bad value?
-   - Keep tracing up until you find the source
-   - Fix at source, not at symptom
-
-### Phase 2: Pattern Analysis
-
-**Find the pattern before fixing:**
-
-1. **Find Working Examples**
-   - Locate similar working code in same codebase
-   - What works that's similar to what's broken?
-
-2. **Compare Against References**
-   - If implementing pattern, read reference implementation COMPLETELY
-   - Don't skim - read every line
-   - Understand the pattern fully before applying
-
-3. **Identify Differences**
-   - What's different between working and broken?
-   - List every difference, however small
-   - Don't assume "that can't matter"
-
-4. **Understand Dependencies**
-   - What other components does this need?
-   - What settings, config, environment?
-   - What assumptions does it make?
-
-### Phase 3: Hypothesis and Testing
-
-**Scientific method:**
-
-1. **Form Single Hypothesis**
-   - State clearly: "I think X is the root cause because Y"
-   - Write it down
-   - Be specific, not vague
-
-2. **Test Minimally**
-   - Make the SMALLEST possible change to test hypothesis
-   - One variable at a time
-   - Don't fix multiple things at once
-
-3. **Verify Before Continuing**
-   - Did it work? Yes → Phase 4
-   - Didn't work? Form NEW hypothesis
-   - DON'T add more fixes on top
-
-4. **When You Don't Know**
-   - Say "I don't understand X"
-   - Don't pretend to know
-   - Ask for help
-   - Research more
-
-### Phase 4: Implementation
-
-**Fix the root cause, not the symptom:**
-
-1. **Create Failing Test Case**
-   - Simplest possible reproduction
-   - Automated test if possible
-   - One-off test script if no framework
-   - MUST have before fixing
-   - **Confirm the test FAILS first** — a test that passes before the fix proves nothing; watch it go red, then fix it green
-
-2. **Implement Single Fix**
-   - Address the root cause identified
-   - ONE change at a time
-   - No "while I'm here" improvements
-   - No bundled refactoring
-
-3. **Verify Fix**
-   - Test passes now?
-   - No other tests broken?
-   - Issue actually resolved?
-
-4. **If Fix Doesn't Work**
-   - STOP
-   - Count: How many fixes have you tried?
-   - If < 3: Return to Phase 1, re-analyze with new information
-   - **If ≥ 3: STOP and question the architecture (step 5 below)**
-   - DON'T attempt Fix #4 without architectural discussion
-
-5. **If 3+ Fixes Failed: Question Architecture**
-
-   **Pattern indicating architectural problem:**
-   - Each fix reveals new shared state/coupling/problem in different place
-   - Fixes require "massive refactoring" to implement
-   - Each fix creates new symptoms elsewhere
-
-   **STOP and question fundamentals:**
-   - Is this pattern fundamentally sound?
-   - Are we "sticking with it through sheer inertia"?
-   - Should we refactor architecture vs. continue fixing symptoms?
-
-   **Discuss with your human partner before attempting more fixes**
-
-   This is NOT a failed hypothesis - this is a wrong architecture.
-
-## Red Flags - STOP and Follow Process
-
-If you catch yourself thinking:
-- "Quick fix for now, investigate later"
-- "Just try changing X and see if it works"
-- "Add multiple changes, run tests"
-- "Skip the test, I'll manually verify"
-- "It's probably X, let me fix that"
-- "I don't fully understand but this might work"
-- "Pattern says X but I'll adapt it differently"
-- "Here are the main problems: [lists fixes without investigation]"
-- Proposing solutions before tracing data flow
-- **"One more fix attempt" (when already tried 2+)**
-- **Each fix reveals new problem in different place**
-
-**ALL of these mean: STOP. Return to Phase 1.**
-
-**If 3+ fixes failed:** Question the architecture (see Phase 4.5)
-
-## your human partner's Signals You're Doing It Wrong
-
-**Watch for these redirections:**
-- "Is that not happening?" - You assumed without verifying
-- "Will it show us...?" - You should have added evidence gathering
-- "Stop guessing" - You're proposing fixes without understanding
-- "Ultrathink this" - Question fundamentals, not just symptoms
-- "We're stuck?" (frustrated) - Your approach isn't working
-
-**When you see these:** STOP. Return to Phase 1.
-
-## Common Rationalizations
-
-| Excuse | Reality |
-|--------|---------|
-| "Issue is simple, don't need process" | Simple issues have root causes too. Process is fast for simple bugs. |
-| "Emergency, no time for process" | Systematic debugging is FASTER than guess-and-check thrashing. |
-| "Just try this first, then investigate" | First fix sets the pattern. Do it right from the start. |
-| "I'll write test after confirming fix works" | Untested fixes don't stick. Test first proves it. |
-| "Multiple fixes at once saves time" | Can't isolate what worked. Causes new bugs. |
-| "Reference too long, I'll adapt the pattern" | Partial understanding guarantees bugs. Read it completely. |
-| "I see the problem, let me fix it" | Seeing symptoms ≠ understanding root cause. |
-| "One more fix attempt" (after 2+ failures) | 3+ failures = architectural problem. Question pattern, don't fix again. |
-
-## Quick Reference
-
-| Phase | Key Activities | Success Criteria |
-|-------|---------------|------------------|
-| **1. Root Cause** | Read errors, reproduce, check changes, gather evidence | Understand WHAT and WHY |
-| **2. Pattern** | Find working examples, compare | Identify differences |
-| **3. Hypothesis** | Form theory, test minimally | Confirmed or new hypothesis |
-| **4. Implementation** | Create test, fix, verify | Bug resolved, tests pass |
-
-## When Process Reveals "No Root Cause"
-
-If systematic investigation reveals issue is truly environmental, timing-dependent, or external:
-
-1. You've completed the process
-2. Document what you investigated
-3. Implement appropriate handling (retry, timeout, error message)
-4. Add monitoring/logging for future investigation
-
-**But:** 95% of "no root cause" cases are incomplete investigation.
-
-## Integration with Other Skills
-
-**This skill requires using:**
-- **root-cause-tracing** - REQUIRED when error is deep in call stack (see Phase 1, Step 5)
-
-**Complementary skills:**
-- **defense-in-depth** - Add validation at multiple layers after finding root cause
-- **condition-based-waiting** - Replace arbitrary timeouts identified in Phase 2
-- **verification-before-completion** - Verify fix worked before claiming success
-
-## Real-World Impact
-
-From debugging sessions:
-- Systematic approach: 15-30 minutes to fix
-- Random fixes approach: 2-3 hours of thrashing
-- First-time fix rate: 95% vs 40%
-- New bugs introduced: Near zero vs common
+Guessing at fixes wastes time and creates new bugs. This skill sequences
+debugging work so you understand a failure — including whether it's safe to
+keep investigating at all — before you change anything.
+
+**Core principle:** Select a mode first. Then gather evidence, localize,
+form and test one hypothesis at a time, confirm the causal chain, and only
+then implement — matched to what's actually authorized.
+
+## Phase 0: Select Mode and Authority
+
+Before anything else, answer three questions:
+
+| Question | If yes |
+|---|---|
+| Is user impact active right now? | Route to `incident-response` for containment first. Diagnose after the bleeding stops, using preserved evidence. |
+| Is this a diagnose-only request (no edit authorization)? | Gather evidence and report cause. Do not implement, even if the fix looks obvious. |
+| Is repair authorized? | Proceed through this workflow to Phase 5. |
+
+An active incident always wins the gate — containment before extended
+diagnosis, even mid-investigation. A diagnose-only request stays read-only
+through the entire workflow; producing an unrequested fix is a failure mode,
+not a bonus.
+
+## Phase 1: Establish the Evidence Baseline
+
+- Read the complete error, including stack traces, warnings, and exit codes
+  — not just the first line.
+- Capture environment, version, time window, and affected scope.
+- Reproduce it when doing so is safe and useful.
+- If reproduction is intermittent or unsafe (shared CI infra, production
+  data), gather observations from existing logs/metrics/traces instead of
+  guessing at a repro.
+- Review recent changes: diffs, deploys, config, dependency versions,
+  environmental drift.
+
+## Phase 2: Localize the Failure
+
+- Compare a working case against the failing case; list every difference,
+  however small.
+- Inspect the boundaries between components before assuming which one is at
+  fault.
+- Prefer existing logs, metrics, traces, and read-only queries over adding
+  new instrumentation.
+- **Load `root-cause-tracing`** when the symptom is observed at a distance
+  from its source — a different function, service, boundary, or time than
+  where the bad value or state originated. Skip it when the cause is
+  visible in the same place as the symptom; invoking the tracing workflow
+  there is pure overhead.
+
+## Phase 3: Maintain a Hypothesis Ledger
+
+For each hypothesis, record:
+
+| Claim | Supporting evidence | Refuting evidence | Discriminating test | Result | Next decision |
+|---|---|---|---|---|---|
+
+- State the claim specifically: "X is the cause because Y," not "maybe X."
+- Test one discriminating variable at a time — never bundle two changes to
+  see if either fixes it.
+- A refuted hypothesis is progress, not failure: record it and move to the
+  next one with what you learned.
+
+## Phase 4: Confirm the Causal Chain
+
+Before implementing, state:
+- How the trigger produces the mechanism, and how the mechanism produces
+  the symptom.
+- Contributing conditions — anything else that had to be true.
+- Detection/escape gap — why this wasn't caught earlier.
+- Uncertainty, explicitly, wherever it exists.
+
+Correlation, timing, and "the workaround made it go away" are not causation
+on their own. If your only evidence is one of those, say so and treat the
+hypothesis as unconfirmed rather than proven.
+
+## Phase 5: Plan and Implement an Authorized Repair
+
+Only after Phase 4 is confirmed, and only if repair was authorized in
+Phase 0:
+
+- Establish regression evidence appropriate to the affected layer — an
+  automated test for application code, a deterministic probe or replay for
+  timing-sensitive code, a contract check for an API boundary, a read-only
+  query for a data issue, a monitored canary for infrastructure. Don't force
+  a unit test where the layer doesn't support one.
+- Implement one causal fix. No bundled refactoring, no unrelated cleanup.
+- Add guards at ownership boundaries and before irreversible side effects —
+  not defense-in-depth padding at every layer regardless of relevance.
+- Preserve a rollback path for anything operational.
+
+## Phase 6: Verify and Report
+
+- Re-run the original reproduction or equivalent regression evidence.
+- Run the relevant regression suite, not just the new check.
+- Confirm the actual symptom and system state are resolved — a green test
+  suite that doesn't touch the failing path proves nothing.
+- Report: diagnosis, evidence, the fix, remaining uncertainty, and what
+  would prevent recurrence.
+
+## Escalation Checkpoint: Three Rejected Attempts
+
+After three rejected hypotheses or repair attempts, stop changing the
+system and:
+
+1. Summarize every hypothesis tried and its result.
+2. Revalidate the reproduction and environment — confirm you're still
+   chasing the same failure.
+3. Check for missing observability, multiple interacting causes, an
+   external dependency, state leakage between runs, or environmental drift.
+4. Treat "the architecture is wrong" as one hypothesis to test, not the
+   default conclusion.
+5. Escalate for an architectural discussion only when evidence actually
+   shows systemic coupling, a broken ownership boundary, or repeated
+   cross-system failure — not merely that three attempts didn't work.
+
+Most repeated-failure situations are missing evidence, not bad
+architecture. Widen the investigation before you widen the blast radius.
+
+## Diagnostic Safety Rules
+
+- Prefer read-only evidence sources before adding any new instrumentation.
+- Log set/unset status for secrets and tokens, never raw values.
+- Explicitly redact credentials, customer data, and other sensitive
+  payloads before they reach a log line.
+- Bound any added logging, with a documented removal path (follow-up
+  commit or feature flag) — don't leave debug instrumentation live.
+- Use least-privilege access for diagnostic queries.
+- Never mutate production merely to improve observability without
+  explicit authorization.
+- Record provenance (source, timestamp, identifier) for every external
+  observation you rely on.
+
+## End-to-End Example
+
+A checkout API intermittently returns a stale total. Phase 0: no active
+incident, repair authorized. Phase 1: reproduced 1-in-20 by replaying a
+captured request; confirmed a cache read happens before a pending write
+commits. Phase 2: localized to the pricing-cache boundary, not the API
+handler — loaded `root-cause-tracing` since the stale value originates in
+a different service than where it's observed. Phase 3: hypothesis "cache
+TTL is too long" was refuted (TTL is 200ms, well under the observed
+staleness window); hypothesis "cache read isn't waiting on the write's
+commit ack" was confirmed with a discriminating test that delayed the write
+ack and reproduced the staleness on demand. Phase 4: trigger is a write
+under load, mechanism is a read racing an unacknowledged write, no
+contributing conditions beyond load, detection gap is no cache-consistency
+test existed. Phase 5: added a write-then-invalidate step (not a longer
+TTL), with a contract test asserting read-after-write consistency. Phase 6:
+replayed the original captured request 50 times with the fix — zero stale
+reads, full regression suite green.
+
+## Common Mistakes
+
+| Mistake | Instead |
+|---|---|
+| Skipping Phase 0 during an active incident | Contain first; diagnosis waits |
+| Implementing during a diagnose-only request | Report cause, propose the fix, wait for authorization |
+| Bundling two changes to test one hypothesis | One discriminating variable per test |
+| Calling three failures "bad architecture" | Run the escalation checklist before concluding that |
+| Forcing a unit test on an infra-layer bug | Match regression evidence to the affected layer |
+| Logging a raw token "just to check" | Log set/unset status; redact by default |
