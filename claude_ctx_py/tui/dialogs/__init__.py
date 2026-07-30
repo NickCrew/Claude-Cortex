@@ -32,6 +32,7 @@ from .llm_provider_settings import (
 
 from .codex_skills_dialogs import (
     BulkSkillOperationDialog,
+    BulkSkillSelectionDialog,
 )
 
 from .skill_picker import (
@@ -53,6 +54,7 @@ __all__ = [
     "BackupManagerDialog",
     "LLMProviderSettingsDialog",
     "BulkSkillOperationDialog",
+    "BulkSkillSelectionDialog",
     "SkillPickerScreen",
     "build_skills_by_category",
 ]

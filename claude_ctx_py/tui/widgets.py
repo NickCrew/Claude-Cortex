@@ -73,6 +73,7 @@ VIEW_SHORTCUTS: Dict[str, List[ShortcutDef]] = {
         ShortcutDef("d", "Docs", priority=23),
         ShortcutDef("x", "Mark", priority=24),
         ShortcutDef("S", "Suggest", priority=25),
+        ShortcutDef("S", "Bulk Select", priority=24),
     ],
     "codex_skills": [
         ShortcutDef("Enter", "View", priority=20),
@@ -509,8 +510,7 @@ class QuickNav(Widget):
 
     # Build view info from PRIMARY_VIEW_BINDINGS for consistency with other view displays
     VIEW_INFO: Dict[str, Tuple[str, str]] = {
-        view_name: (key, label)
-        for key, view_name, label in PRIMARY_VIEW_BINDINGS
+        view_name: (key, label) for key, view_name, label in PRIMARY_VIEW_BINDINGS
     }
 
     def render(self) -> RenderableType:

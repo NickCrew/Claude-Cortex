@@ -27,6 +27,7 @@ from typing import (
     Set,
     Tuple,
     TypedDict,
+    Literal,
 )
 
 from textual.app import App, ComposeResult, SuspendNotSupported
@@ -190,6 +191,7 @@ from .dialogs import (
     BulkInstallDialog,
     SourcePathDialog,
     BulkSkillOperationDialog,
+    BulkSkillSelectionDialog,
     MCPBrowseDialog,
     MCPInstallDialog,
     HooksManagerDialog,
@@ -255,6 +257,7 @@ _VIEW_SCOPED_ACTION_OWNERS: Dict[str, str] = {
     "output_style_deactivate": "output_styles",
     "enable_skills_by_category": "skills",
     "disable_skills_by_category": "skills",
+    "bulk_select_skills": "skills",
 }
 
 # Multi-view actions that share a key with an Output Styles action. We only
@@ -266,6 +269,15 @@ _DISABLE_IN_OUTPUT_STYLES: frozenset[str] = frozenset({"toggle", "docs_context"}
 # no-op for skills), so we disable it here to let the key fall through to
 # disable_skills_by_category.
 _DISABLE_IN_SKILLS: frozenset[str] = frozenset({"context_delete"})
+
+
+@dataclass(frozen=True)
+class BulkSkillOperationResult:
+    """Outcome of applying an operation to selected skills."""
+
+    successful: int
+    skipped: int
+    failures: List[str]
 
 
 class AgentTUI(App[None]):
@@ -485,6 +497,7 @@ class AgentTUI(App[None]):
         # `D` falls through context_delete via _DISABLE_IN_SKILLS).
         Binding("C", "enable_skills_by_category", "Enable Category", show=False),
         Binding("D", "disable_skills_by_category", "Disable Category", show=False),
+        Binding("S", "bulk_select_skills", "Bulk Select", show=False),
     ]
 
     # Register command provider for Textual's command palette
@@ -691,6 +704,7 @@ class AgentTUI(App[None]):
                 "copy_definition",
                 "enable_skills_by_category",
                 "disable_skills_by_category",
+                "bulk_select_skills",
             },
             "commands": {"details_context", "edit_item", "copy_definition"},
             "mcp": {
@@ -6532,6 +6546,113 @@ class AgentTUI(App[None]):
         self.notify(f"○ Disabled {deactivated} skill(s)", severity="information", timeout=2)
         self.load_skills()
         self.update_view()
+    def _apply_bulk_skill_operation(
+        self,
+        operation: Literal["enable", "disable"],
+        selected_slugs: Sequence[str],
+    ) -> BulkSkillOperationResult:
+        """Apply one operation to selected skills.
+
+        Returns:
+            Named counts and failure details for the operation.
+        """
+        skills_by_slug = {
+            skill["slug"]: skill
+            for skill in self.skills
+            if isinstance(skill.get("slug"), str)
+        }
+        successful = 0
+        skipped = 0
+        failures: List[str] = []
+        seen: Set[str] = set()
+
+        for slug in selected_slugs:
+            if slug in seen:
+                continue
+            seen.add(slug)
+
+            skill = skills_by_slug.get(slug)
+            if skill is None:
+                failures.append(f"{slug}: skill is no longer available")
+                continue
+
+            is_active = bool(skill.get("installed", False))
+            should_be_active = operation == "enable"
+            if is_active == should_be_active:
+                skipped += 1
+                continue
+
+            if should_be_active:
+                exit_code, message = skill_activate(slug)
+            else:
+                exit_code, message = skill_deactivate(slug)
+
+            if exit_code == 0:
+                successful += 1
+            else:
+                message_lines = _strip_ansi_codes(message).splitlines()
+                clean_message = next(
+                    (line.strip() for line in message_lines if line.strip()),
+                    "unknown error",
+                )
+                failures.append(f"{skill['name']}: {clean_message}")
+
+        return BulkSkillOperationResult(successful, skipped, failures)
+
+    async def action_bulk_select_skills(self) -> None:
+        """Select arbitrary skills and enable or disable them in one operation."""
+        if self.current_view != "skills":
+            return
+        if not self.skills:
+            self.notify("No skills found", severity="warning", timeout=2)
+            return
+
+        options = [
+            (
+                skill["slug"],
+                skill["name"],
+                bool(skill.get("installed", False)),
+            )
+            for skill in self.skills
+        ]
+        dialog = BulkSkillSelectionDialog(options)
+        result = await self.push_screen(dialog, wait_for_dismiss=True)
+        if not result:
+            return
+
+        operation: Literal["enable", "disable"]
+        if "enable" in result:
+            operation = "enable"
+        elif "disable" in result:
+            operation = "disable"
+        else:
+            return
+
+        operation_result = self._apply_bulk_skill_operation(
+            operation, result[operation]
+        )
+        past_tense = "Enabled" if operation == "enable" else "Disabled"
+        summary = f"{past_tense} {operation_result.successful} selected skills"
+        if operation_result.skipped:
+            summary += f", {operation_result.skipped} already {operation}d"
+
+        self.status_message = summary
+        if operation_result.successful:
+            self.load_skills()
+            self.update_view()
+
+        if operation_result.failures:
+            failure_details = "; ".join(operation_result.failures[:3])
+            remaining_failures = len(operation_result.failures) - 3
+            if remaining_failures > 0:
+                failure_details += f"; and {remaining_failures} more"
+            self.notify(
+                f"{summary}; {len(operation_result.failures)} failed: {failure_details}",
+                severity="error",
+                timeout=5,
+            )
+        else:
+            self.notify(summary, severity="information", timeout=2)
 
     def action_refresh_codex_status(self) -> None:
         """Refresh provider skills link status from filesystem."""
