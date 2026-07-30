@@ -17,8 +17,8 @@ This note captures how we will adapt obra/superpowers (MIT) skills into cortex w
 | Superpowers Skill | cortex anchor |
 | --- | --- |
 | `skills/testing/test-driven-development` | `pytest.ini`, `tests/` templates, `commands/testing.yaml` |
-| `skills/debugging/systematic-debugging` | `modes/Diagnostics.md` + TUI performance monitor |
-| `skills/debugging/root-cause-tracing` | `docs/AI_INTELLIGENCE_GUIDE.md` + watch mode |
+| `skills/debugging/systematic-debugging` | `skills/systematic-debugging` + TUI performance monitor |
+| `skills/debugging/root-cause-tracing` | `skills/root-cause-tracing` + watch mode |
 
 ## Meta Skills
 

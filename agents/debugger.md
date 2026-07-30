@@ -49,8 +49,11 @@ activation:
     - crash
     - traceback
 skills:
-  - systematic-debugging
-  - root-cause-tracing
+  default:
+    - systematic-debugging
+  conditional:
+    - name: root-cause-tracing
+      when: symptom is observed at a distance from its source (different function, service, or time than the origin)
 dependencies:
   requires: []
   recommends:

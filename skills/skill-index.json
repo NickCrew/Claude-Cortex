@@ -1722,6 +1722,50 @@
       "confidence": 0.8
     },
     {
+      "name": "powershell-expert",
+      "path": "powershell-expert",
+      "description": "Complete PowerShell expertise across all platforms (Windows/Linux/macOS): scripts, modules, cmdlets, CI/CD automation (GitHub Actions/Azure DevOps/Bitbucket), PSGallery, Azure/AWS/Microsoft 365 automation, script debugging, and security best practices. Use for any PowerShell task requiring professional-grade, cross-platform scripting.",
+      "keywords": [
+        "aws tools",
+        "azure automation",
+        "azure devops powershell",
+        "ci/cd powershell",
+        "cmdlet",
+        "connect-azaccount",
+        "connect-mggraph",
+        "cross-platform scripting",
+        "find-psresource",
+        "github actions powershell",
+        "install-module",
+        "invoke-restmethod",
+        "microsoft graph",
+        "module",
+        "pester",
+        "pester test",
+        "pnp powershell",
+        "powershell",
+        "powershell module",
+        "powershell on linux",
+        "powershell on mac",
+        "powershell script",
+        "ps1",
+        "psgallery",
+        "psscriptanalyzer",
+        "pwsh",
+        "write a ps1"
+      ],
+      "file_patterns": [],
+      "confidence": 0.8
+    },
+    {
+      "name": "powershell-review",
+      "path": "powershell-review",
+      "description": "Audit existing PowerShell scripts and code blocks for cross-platform safety, security vulnerabilities, performance issues, module hygiene, and style violations. Produces a prioritized findings report. Use when reviewing .ps1 files, CI/CD pipeline scripts, or any PowerShell code before deployment.",
+      "keywords": [],
+      "file_patterns": [],
+      "confidence": 0.8
+    },
+    {
       "name": "pptx",
       "path": "document-skills/pptx",
       "description": "Presentation creation, editing, and analysis. When Claude needs to work with presentations (.pptx files) for: (1) Creating new presentations, (2) Modifying or editing content, (3) Working with layouts, (4) Adding comments or speaker notes, or any other presentation tasks",
@@ -2100,19 +2144,18 @@
     {
       "name": "root-cause-tracing",
       "path": "root-cause-tracing",
-      "description": "Use when errors occur deep in execution and you need to trace back to find the original trigger - systematically traces bugs backward through call stack, adding instrumentation when needed, to identify source of invalid data or incorrect behavior",
+      "description": "Use when a symptom is observed at a distance from its source - a bad value, wrong state, or failure whose origin is upstream across calls, services, queues, databases, jobs, or deployments - and you need to trace backward through that chain to find the trigger, mechanism, and contributing conditions rather than patching where the symptom surfaced",
       "keywords": [
-        "debugging",
-        "incident analysis",
-        "post-mortem",
-        "root cause",
-        "troubleshooting"
+        "causal chain",
+        "correlation id",
+        "deep stack",
+        "distributed trace",
+        "state provenance",
+        "test pollution",
+        "upstream cause",
+        "wrong value origin"
       ],
-      "file_patterns": [
-        "**/bugs/**",
-        "**/debug/**",
-        "**/issues/**"
-      ],
+      "file_patterns": [],
       "confidence": 0.82
     },
     {
@@ -2312,19 +2355,19 @@
     {
       "name": "systematic-debugging",
       "path": "systematic-debugging",
-      "description": "Use when encountering any bug, test failure, or unexpected behavior, before proposing fixes - four-phase framework (root cause investigation, pattern analysis, hypothesis testing, implementation) that ensures understanding before attempting solutions",
+      "description": "Use when encountering a bug, test failure, build failure, integration failure, or flaky/unexpected behavior, before proposing any fix - selects a mode (containment, diagnose-only, or authorized repair), establishes an evidence baseline, localizes the failure, tests one hypothesis at a time, confirms the causal chain, then implements a single fix with regression evidence appropriate to the affected layer",
       "keywords": [
-        "bug fix",
-        "bug fix strategy",
-        "debug process",
-        "systematic debug",
-        "troubleshoot"
+        "build failure",
+        "debug before repair",
+        "flaky behavior",
+        "integration failure",
+        "test failure",
+        "unexpected behavior"
       ],
       "file_patterns": [
+        "**/*.test.js",
+        "**/*.test.ts",
         "**/*_test.py",
-        "**/bugs/**",
-        "**/debug/**",
-        "**/issues/**",
         "**/test_*.py",
         "**/tests/**/*.py"
       ],

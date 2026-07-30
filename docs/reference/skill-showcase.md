@@ -142,20 +142,22 @@ Skills that fix bugs at the source and make them structurally impossible.
 
 ### `root-cause-tracing`
 
-**Trace backward through the call chain — never fix the symptom.**
+**Trace backward across calls, services, and boundaries — never fix the symptom.**
 
-A 5-step process: Observe symptom → Find immediate cause → Ask "what called
-this?" → Keep tracing up → Find original trigger. Includes instrumentation
-techniques when manual tracing hits dead ends.
+An 8-step process: capture the symptom → find the immediate mechanism →
+trace one boundary upstream → record boundary evidence → repeat until the
+chain is supported → handle dead ends safely (never relabel uncertainty as
+proof) → state the causal chain (trigger, mechanism, contributing
+conditions, detection gap) → verify forward.
 
 | What makes it sophisticated |
 |---|
-| Companion to `defense-in-depth` — find the source, then fortify every layer |
-| Bundled bisection script (`find-polluter.sh`) for isolating which test causes state pollution |
-| Real worked example traces a 5-level call chain from `git init` in wrong directory back to a top-level variable accessing an empty value before `beforeEach` |
-| "NEVER fix just where the error appears" as a structural principle, not a suggestion |
+| Crosses distributed boundaries, not just function calls — services, queues, databases, jobs, config, deployments (see `references/distributed-boundaries.md`) |
+| Ships `scripts/find_polluter.py`, a tested, runner-neutral test-isolation utility with a distinct exit code per failure mode (zero matches, pre-existing pollution, command failure) |
+| Dead ends get bounded, redacted instrumentation or an explicit evidence gap — never a guess dressed up as a conclusion |
+| Causal chain is reported as trigger + mechanism + contributing conditions + detection gap, not compressed into one "root cause" |
 
-**Trigger:** Error appears deep in execution, unclear where invalid data originated.
+**Trigger:** A symptom is observed at a distance from its source — a different function, service, or time than where the bad value or state originated.
 
 ---
 

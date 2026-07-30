@@ -109,7 +109,9 @@ AGENT_SKILL_MAP: Dict[str, List[Tuple[str, float]]] = {
     ],
     "debugger": [
         ("systematic-debugging", 0.9),
-        ("root-cause-tracing", 0.85),
+        # Below the 0.8 auto_activate threshold: recommended, not eagerly
+        # loaded alongside systematic-debugging for every debugging prompt.
+        ("root-cause-tracing", 0.7),
     ],
     "rest-expert": [
         ("api-design-patterns", 0.9),

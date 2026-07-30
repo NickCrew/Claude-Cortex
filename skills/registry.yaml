@@ -3464,12 +3464,12 @@ skills:
     license: MIT
   root-cause-tracing:
     title: Root Cause Tracing
-    description: Use when errors occur deep in execution and you need to trace back to find the original trigger - systematically traces bugs backward through call stack, adding instrumentation when needed, to identify source of invalid data or incorrect behavior
+    description: Use when a symptom is observed at a distance from its source - a bad value, wrong state, or failure whose origin is upstream across calls, services, queues, databases, jobs, or deployments - and you need to trace backward through that chain to find the trigger, mechanism, and contributing conditions rather than patching where the symptom surfaced
     path: root-cause-tracing/SKILL.md
     authors:
     - nferguson
     created: '2026-06-01'
-    updated: '2026-06-01'
+    updated: '2026-07-30'
     categories:
     - operations
     - analysis
@@ -3480,11 +3480,16 @@ skills:
     - root-cause
     - troubleshooting
     version:
-      current: 1.0.0
+      current: 2.0.0
       history:
       - version: 1.0.0
         date: '2026-06-01'
         notes: Initial registry entry from SKILL.md metadata sync
+      - version: 2.0.0
+        date: '2026-07-30'
+        notes: Rewrote around a boundary-crossing causal-chain workflow, replaced
+          find-polluter.sh with a tested runner-neutral utility, and added
+          diagnostic safety and distributed-boundary guidance.
     dependencies: []
     status: active
     license: MIT
@@ -3793,12 +3798,12 @@ skills:
     license: MIT
   systematic-debugging:
     title: Systematic Debugging
-    description: Use when encountering any bug, test failure, or unexpected behavior, before proposing fixes - four-phase framework (root cause investigation, pattern analysis, hypothesis testing, implementation) that ensures understanding before attempting solutions
+    description: Use when encountering a bug, test failure, build failure, integration failure, or flaky/unexpected behavior, before proposing any fix - selects a mode (containment, diagnose-only, or authorized repair), establishes an evidence baseline, localizes the failure, tests one hypothesis at a time, confirms the causal chain, then implements a single fix with regression evidence appropriate to the affected layer
     path: systematic-debugging/SKILL.md
     authors:
     - nferguson
     created: '2025-10-17'
-    updated: '2026-06-01'
+    updated: '2026-07-30'
     categories:
     - workflow
     - development
@@ -3812,8 +3817,15 @@ skills:
     - systematic-debug
     - troubleshoot
     version:
-      current: 1.0.0
-      history: []
+      current: 2.0.0
+      history:
+      - version: 2.0.0
+        date: '2026-07-30'
+        notes: Added a mode gate (containment/diagnose-only/authorized repair)
+          routing active incidents to incident-response, replaced the
+          three-failed-fixes architecture rule with an escalation checkpoint,
+          added diagnostic safety rules, and made root-cause-tracing a
+          conditional load instead of an unconditional required sub-skill.
     dependencies: []
     status: active
     license: MIT
