@@ -81,6 +81,24 @@ class BulkSkillActionApp(App[None]):
     ) -> None:
         AgentTUI._handle_bulk_skill_selection(self, result)  # type: ignore[arg-type]
 
+    def _push_bulk_selection(
+        self, dialog: BulkSkillSelectionDialog, callback: object
+    ) -> None:
+        AgentTUI._push_bulk_selection(  # type: ignore[arg-type]
+            self,
+            dialog,
+            callback,  # type: ignore[arg-type]
+        )
+
+    _bulk_operation_from_result = staticmethod(AgentTUI._bulk_operation_from_result)
+
+    def _notify_bulk_result(
+        self, summary: str, operation_result: BulkSkillOperationResult
+    ) -> None:
+        AgentTUI._notify_bulk_result(  # type: ignore[arg-type]
+            self, summary, operation_result
+        )
+
     def _apply_bulk_skill_operation(
         self, operation: str, selected_slugs: List[str]
     ) -> BulkSkillOperationResult:

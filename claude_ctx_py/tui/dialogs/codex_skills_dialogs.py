@@ -266,32 +266,60 @@ class BulkSkillSelectionDialog(_BulkCheckboxDialog):
         Binding("n", "select_none", "Select None"),
     ]
 
-    def __init__(self, skills: List[Tuple[str, str, bool]]) -> None:
+    def __init__(
+        self,
+        skills: List[Tuple[str, str, bool]],
+        *,
+        title: str = "Bulk Select Skills",
+        item_label: str = "skills",
+        active_label: str = "active",
+        inactive_label: str = "inactive",
+        enable_label: str = "Enable",
+        disable_label: str = "Disable",
+    ) -> None:
         """Initialize the skill picker.
 
         Args:
             skills: List of (slug, display_name, is_active) tuples.
+            title: Dialog title.
+            item_label: Plural label used in the dialog instructions.
+            active_label: State label for active items.
+            inactive_label: State label for inactive items.
+            enable_label: User-facing label for the positive operation.
+            disable_label: User-facing label for the negative operation.
         """
         super().__init__()
         self.skills = skills
+        self._selection_title = title
+        self._item_label = item_label
+        self._active_label = active_label
+        self._inactive_label = inactive_label
+        self._enable_label = enable_label
+        self._disable_label = disable_label
 
     def compose(self) -> ComposeResult:
         """Compose the dialog."""
         with Container(id="dialog", classes="visible"):
             with Vertical():
                 yield Static(
-                    f"{Icons.CODE} [bold]Bulk Select Skills[/bold]",
+                    f"{Icons.CODE} [bold]{self._selection_title}[/bold]",
                     id="dialog-title",
                 )
                 yield Static(
-                    "[dim]Choose any skills, then apply one operation to the selection.[/dim]"
+                    f"[dim]Choose any {self._item_label}, then apply one operation "
+                    "to the selection.[/dim]",
+                    id="dialog-description",
                 )
 
                 with VerticalScroll(id="skill-list"):
                     for index, (_, name, is_active) in enumerate(self.skills):
                         label = Text(name)
                         label.append(
-                            " (active)" if is_active else " (inactive)",
+                            (
+                                f" ({self._active_label})"
+                                if is_active
+                                else f" ({self._inactive_label})"
+                            ),
                             style="green" if is_active else "dim",
                         )
                         yield Checkbox(
@@ -302,14 +330,22 @@ class BulkSkillSelectionDialog(_BulkCheckboxDialog):
                         )
 
                 yield Static(
-                    "[dim]Space toggle • a all • n none • e enable • d disable • Esc cancel[/dim]",
+                    f"[dim]Space toggle • a all • n none • "
+                    f"e {self._enable_label.lower()} • "
+                    f"d {self._disable_label.lower()} • Esc cancel[/dim]",
                     id="dialog-hint",
                 )
 
                 with Horizontal(id="dialog-buttons"):
-                    yield Button("Enable Selected (e)", variant="success", id="enable")
                     yield Button(
-                        "Disable Selected (d)", variant="warning", id="disable"
+                        f"{self._enable_label} Selected (e)",
+                        variant="success",
+                        id="enable",
+                    )
+                    yield Button(
+                        f"{self._disable_label} Selected (d)",
+                        variant="warning",
+                        id="disable",
                     )
                     yield Button("Cancel (Esc)", variant="default", id="cancel")
 

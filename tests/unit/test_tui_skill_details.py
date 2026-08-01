@@ -292,6 +292,7 @@ def test_adaptive_footer_resolves_skill_shortcuts_from_global_mapping() -> None:
         ("Enter", "View"),
         ("l", "Link"),
         ("Tab", "Provider"),
+        ("S", "Bulk Select"),
     ]
 
 

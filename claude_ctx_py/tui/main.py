@@ -21,6 +21,7 @@ from typing import (
     Callable,
     ClassVar,
     Dict,
+    FrozenSet,
     List,
     Optional,
     Sequence,
@@ -28,6 +29,7 @@ from typing import (
     Tuple,
     TypedDict,
     Literal,
+    Union,
 )
 
 from textual.app import App, ComposeResult, SuspendNotSupported
@@ -246,7 +248,7 @@ import threading
 # `check_action` returns True only when that view is active, so Textual falls
 # through to the next binding for the key (it stops at the first enabled one).
 # This is what lets Output Styles reuse i/u while Assets/Settings keep them.
-_VIEW_SCOPED_ACTION_OWNERS: Dict[str, str] = {
+_VIEW_SCOPED_ACTION_OWNERS: Dict[str, Union[str, FrozenSet[str]]] = {
     "asset_install": "assets",
     "asset_uninstall": "assets",
     "asset_change_source": "assets",
@@ -258,7 +260,7 @@ _VIEW_SCOPED_ACTION_OWNERS: Dict[str, str] = {
     "output_style_deactivate": "output_styles",
     "enable_skills_by_category": "skills",
     "disable_skills_by_category": "skills",
-    "bulk_select_skills": "skills",
+    "bulk_select_skills": frozenset({"agents", "skills", "codex_skills"}),
 }
 
 # Multi-view actions that share a key with an Output Styles action. We only
@@ -688,6 +690,7 @@ class AgentTUI(App[None]):
                 "validate_context",
                 "edit_item",
                 "copy_definition",
+                "bulk_select_skills",
             },
             "rules": {
                 "toggle",
@@ -740,6 +743,7 @@ class AgentTUI(App[None]):
                 "unlink_by_category",
                 "refresh_codex_status",
                 "switch_provider",
+                "bulk_select_skills",
             },
             "hooks": {"details_context"},
             "settings": {
@@ -783,7 +787,9 @@ class AgentTUI(App[None]):
         """
         owner = _VIEW_SCOPED_ACTION_OWNERS.get(action)
         if owner is not None:
-            return self.current_view == owner
+            if isinstance(owner, str):
+                return self.current_view == owner
+            return self.current_view in owner
         if self.current_view == "output_styles" and action in _DISABLE_IN_OUTPUT_STYLES:
             return False
         if self.current_view == "skills" and action in _DISABLE_IN_SKILLS:
@@ -6601,64 +6607,283 @@ class AgentTUI(App[None]):
 
         return BulkSkillOperationResult(successful, skipped, failures)
 
-    def action_bulk_select_skills(self) -> None:
-        """Open the bulk skill selection dialog."""
-        if self.current_view != "skills":
-            return
-        if self._bulk_skill_selection_open:
-            return
-        if not self.skills:
-            self.notify("No skills found", severity="warning", timeout=2)
-            return
+    def _apply_bulk_agent_operation(
+        self,
+        operation: Literal["enable", "disable"],
+        selected_slugs: Sequence[str],
+    ) -> BulkSkillOperationResult:
+        """Activate or deactivate selected agents."""
+        agents_by_slug = {agent.slug: agent for agent in self.agents}
+        successful = 0
+        skipped = 0
+        failures: List[str] = []
+        seen: Set[str] = set()
 
-        options = [
-            (
-                skill["slug"],
-                skill["name"],
-                bool(skill.get("installed", False)),
+        for slug in selected_slugs:
+            if slug in seen:
+                continue
+            seen.add(slug)
+
+            agent = agents_by_slug.get(slug)
+            if agent is None:
+                failures.append(f"{slug}: agent is no longer available")
+                continue
+
+            is_active = agent.status == "active"
+            should_be_active = operation == "enable"
+            if is_active == should_be_active:
+                skipped += 1
+                continue
+
+            if should_be_active:
+                exit_code, message = agent_activate(agent.name)
+            else:
+                exit_code, message = agent_deactivate(agent.name)
+
+            if exit_code == 0:
+                successful += 1
+            else:
+                message_lines = _strip_ansi_codes(message).splitlines()
+                clean_message = next(
+                    (line.strip() for line in message_lines if line.strip()),
+                    "unknown error",
+                )
+                failures.append(f"{agent.name}: {clean_message}")
+
+        return BulkSkillOperationResult(successful, skipped, failures)
+
+    @staticmethod
+    def _provider_skill_target_path(provider: SkillProvider, skill_name: str) -> Path:
+        """Return the shared provider link target for one skill slug."""
+        return Path.home() / f".{provider}" / "skills" / skill_name
+
+    def _is_provider_skill_linked(
+        self, skill: Dict[str, Any], provider: SkillProvider
+    ) -> bool:
+        """Return whether a provider skill entry is linked to its source."""
+        skill_name = str(skill["slug"])
+        source = skill.get("source", "claude")
+        if source == "claude":
+            return self.provider_skills_status.get(skill_name, False)
+
+        source_dir = _resolve_provider_native_skills_dir(provider)
+        target = self._provider_skill_target_path(provider, skill_name)
+        return (
+            target.is_symlink()
+            and target.resolve() == (source_dir / skill_name).resolve()
+        )
+
+    def _provider_skill_selection_options(
+        self, provider: SkillProvider
+    ) -> Tuple[List[Tuple[str, str, bool]], Dict[str, Dict[str, Any]]]:
+        """Build source-qualified picker options for the active provider."""
+        entries: List[Dict[str, Any]] = []
+        for skill in self.provider_native_skills:
+            entry = dict(skill)
+            entry["source"] = provider
+            entries.append(entry)
+        for skill in self.skills:
+            entry = dict(skill)
+            entry.setdefault("source", "claude")
+            entries.append(entry)
+
+        options: List[Tuple[str, str, bool]] = []
+        entries_by_key: Dict[str, Dict[str, Any]] = {}
+        for skill in entries:
+            source = str(skill.get("source", "claude"))
+            slug = str(skill["slug"])
+            selection_key = f"{source}:{slug}"
+            entries_by_key[selection_key] = skill
+            options.append(
+                (
+                    selection_key,
+                    f"{skill['name']} [{source}]",
+                    self._is_provider_skill_linked(skill, provider),
+                )
             )
-            for skill in self.skills
-        ]
-        dialog = BulkSkillSelectionDialog(options)
+
+        return options, entries_by_key
+
+    def _apply_bulk_provider_skill_operation(
+        self,
+        operation: Literal["enable", "disable"],
+        selected_keys: Sequence[str],
+        provider: SkillProvider,
+        entries_by_key: Dict[str, Dict[str, Any]],
+    ) -> BulkSkillOperationResult:
+        """Link or unlink selected skills for one provider."""
+        successful = 0
+        skipped = 0
+        failures: List[str] = []
+        seen: Set[str] = set()
+        attempted_unlink_slugs: Set[str] = set()
+
+        selected_sources_by_slug: Dict[str, Set[str]] = {}
+        if operation == "enable":
+            for selection_key in dict.fromkeys(selected_keys):
+                skill = entries_by_key.get(selection_key)
+                if skill is None:
+                    continue
+                slug = str(skill["slug"])
+                source = str(skill.get("source", "claude"))
+                selected_sources_by_slug.setdefault(slug, set()).add(source)
+        conflicting_target_slugs = {
+            slug
+            for slug, sources in selected_sources_by_slug.items()
+            if len(sources) > 1
+        }
+        reported_target_collisions: Set[str] = set()
+
+        for selection_key in selected_keys:
+            if selection_key in seen:
+                continue
+            seen.add(selection_key)
+
+            skill = entries_by_key.get(selection_key)
+            if skill is None:
+                failures.append(f"{selection_key}: skill is no longer available")
+                continue
+
+            slug = str(skill["slug"])
+            if slug in conflicting_target_slugs:
+                if slug not in reported_target_collisions:
+                    failures.append(
+                        f"{slug}: multiple selected sources use the same provider target"
+                    )
+                    reported_target_collisions.add(slug)
+                continue
+
+            should_be_linked = operation == "enable"
+            is_linked = (
+                self._is_provider_skill_linked(skill, provider)
+                if should_be_linked
+                else self._provider_skill_target_path(provider, slug).is_symlink()
+            )
+            if is_linked == should_be_linked:
+                skipped += 1
+                continue
+
+            if not should_be_linked and slug in attempted_unlink_slugs:
+                skipped += 1
+                continue
+
+            source = skill.get("source", "claude")
+            if should_be_linked:
+                source_dir = (
+                    _resolve_provider_native_skills_dir(provider)
+                    if source != "claude"
+                    else None
+                )
+                exit_code, message = link_provider_skill(
+                    slug, provider, source_dir=source_dir
+                )
+            else:
+                attempted_unlink_slugs.add(slug)
+                exit_code, message = unlink_provider_skill(slug, provider)
+
+            if exit_code == 0:
+                successful += 1
+            else:
+                message_lines = _strip_ansi_codes(message).splitlines()
+                clean_message = next(
+                    (line.strip() for line in message_lines if line.strip()),
+                    "unknown error",
+                )
+                failures.append(f"{skill['name']}: {clean_message}")
+
+        return BulkSkillOperationResult(successful, skipped, failures)
+
+    def _push_bulk_selection(
+        self,
+        dialog: BulkSkillSelectionDialog,
+        callback: Callable[[Optional[Dict[str, List[str]]]], None],
+    ) -> None:
+        """Push one guarded bulk-selection dialog."""
         self._bulk_skill_selection_open = True
         try:
-            self.push_screen(dialog, callback=self._handle_bulk_skill_selection)
+            self.push_screen(dialog, callback=callback)
         except Exception:
             self._bulk_skill_selection_open = False
             raise
 
-    def _handle_bulk_skill_selection(
-        self, result: Optional[Dict[str, List[str]]]
-    ) -> None:
-        """Apply the operation returned by the bulk skill selection dialog."""
-        self._bulk_skill_selection_open = False
-        if self.current_view != "skills":
+    def action_bulk_select_skills(self) -> None:
+        """Open bulk selection for Agents, Skills, or LLM Skills."""
+        if self.current_view not in {"agents", "skills", "codex_skills"}:
             return
-        if not result:
+        if self._bulk_skill_selection_open:
             return
 
-        operation: Literal["enable", "disable"]
-        if "enable" in result:
-            operation = "enable"
-        elif "disable" in result:
-            operation = "disable"
-        else:
+        if self.current_view == "agents":
+            if not self.agents:
+                self.notify("No agents found", severity="warning", timeout=2)
+                return
+            options = [
+                (agent.slug, agent.name, agent.status == "active")
+                for agent in self.agents
+            ]
+            dialog = BulkSkillSelectionDialog(
+                options,
+                title="Bulk Select Agents",
+                item_label="agents",
+                enable_label="Activate",
+                disable_label="Deactivate",
+            )
+            self._push_bulk_selection(dialog, self._handle_bulk_agent_selection)
             return
 
-        operation_result = self._apply_bulk_skill_operation(
-            operation, result[operation]
+        if self.current_view == "codex_skills":
+            provider = self.active_provider
+            options, entries_by_key = self._provider_skill_selection_options(provider)
+            if not options:
+                self.notify("No LLM skills found", severity="warning", timeout=2)
+                return
+            provider_label = PROVIDER_LABELS.get(provider, provider)
+            dialog = BulkSkillSelectionDialog(
+                options,
+                title=f"Bulk Select {provider_label} Skills",
+                item_label="LLM skills",
+                active_label="linked",
+                inactive_label="unlinked",
+                enable_label="Link",
+                disable_label="Unlink",
+            )
+            self._push_bulk_selection(
+                dialog,
+                lambda result: self._handle_bulk_provider_skill_selection(
+                    result, provider, entries_by_key
+                ),
+            )
+            return
+
+        if not self.skills:
+            self.notify("No skills found", severity="warning", timeout=2)
+            return
+        options = [
+            (skill["slug"], skill["name"], bool(skill.get("installed", False)))
+            for skill in self.skills
+        ]
+        self._push_bulk_selection(
+            BulkSkillSelectionDialog(options), self._handle_bulk_skill_selection
         )
-        past_tense = "Enabled" if operation == "enable" else "Disabled"
-        skill_label = "skill" if operation_result.successful == 1 else "skills"
-        summary = f"{past_tense} {operation_result.successful} selected {skill_label}"
-        if operation_result.skipped:
-            summary += f", {operation_result.skipped} already {operation}d"
 
+    @staticmethod
+    def _bulk_operation_from_result(
+        result: Optional[Dict[str, List[str]]],
+    ) -> Optional[Literal["enable", "disable"]]:
+        """Return the requested bulk operation from a dialog result."""
+        if not result:
+            return None
+        if "enable" in result:
+            return "enable"
+        if "disable" in result:
+            return "disable"
+        return None
+
+    def _notify_bulk_result(
+        self, summary: str, operation_result: BulkSkillOperationResult
+    ) -> None:
+        """Publish a bulk-operation summary and bounded failure details."""
         self.status_message = summary
-        if operation_result.successful:
-            self.load_skills()
-            self.update_view()
-
         if operation_result.failures:
             failure_details = "; ".join(operation_result.failures[:3])
             remaining_failures = len(operation_result.failures) - 3
@@ -6671,6 +6896,96 @@ class AgentTUI(App[None]):
             )
         else:
             self.notify(summary, severity="information", timeout=2)
+
+    def _handle_bulk_skill_selection(
+        self, result: Optional[Dict[str, List[str]]]
+    ) -> None:
+        """Apply the operation returned by the bulk skill selection dialog."""
+        self._bulk_skill_selection_open = False
+        if self.current_view != "skills":
+            return
+        operation = self._bulk_operation_from_result(result)
+        if operation is None or result is None:
+            return
+
+        operation_result = self._apply_bulk_skill_operation(
+            operation, result[operation]
+        )
+        past_tense = "Enabled" if operation == "enable" else "Disabled"
+        skill_label = "skill" if operation_result.successful == 1 else "skills"
+        summary = f"{past_tense} {operation_result.successful} selected {skill_label}"
+        if operation_result.skipped:
+            summary += f", {operation_result.skipped} already {operation}d"
+
+        if operation_result.successful:
+            self.load_skills()
+            self.update_view()
+
+        self._notify_bulk_result(summary, operation_result)
+
+    def _handle_bulk_agent_selection(
+        self, result: Optional[Dict[str, List[str]]]
+    ) -> None:
+        """Apply a bulk activation operation from the Agents view."""
+        self._bulk_skill_selection_open = False
+        if self.current_view != "agents":
+            return
+        operation = self._bulk_operation_from_result(result)
+        if operation is None or result is None:
+            return
+
+        operation_result = self._apply_bulk_agent_operation(
+            operation, result[operation]
+        )
+        past_tense = "Activated" if operation == "enable" else "Deactivated"
+        agent_label = "agent" if operation_result.successful == 1 else "agents"
+        summary = f"{past_tense} {operation_result.successful} selected {agent_label}"
+        if operation_result.skipped:
+            state = "active" if operation == "enable" else "inactive"
+            summary += f", {operation_result.skipped} already {state}"
+
+        if operation_result.successful:
+            self.load_agents()
+            self.update_view()
+            self._show_restart_required()
+
+        self._notify_bulk_result(summary, operation_result)
+
+    def _handle_bulk_provider_skill_selection(
+        self,
+        result: Optional[Dict[str, List[str]]],
+        provider: SkillProvider,
+        entries_by_key: Dict[str, Dict[str, Any]],
+    ) -> None:
+        """Apply a bulk link operation from the LLM Skills view."""
+        self._bulk_skill_selection_open = False
+        if self.current_view != "codex_skills" or self.active_provider != provider:
+            return
+        operation = self._bulk_operation_from_result(result)
+        if operation is None or result is None:
+            return
+
+        operation_result = self._apply_bulk_provider_skill_operation(
+            operation, result[operation], provider, entries_by_key
+        )
+        past_tense = "Linked" if operation == "enable" else "Unlinked"
+        skill_label = "skill" if operation_result.successful == 1 else "skills"
+        provider_label = PROVIDER_LABELS.get(provider, provider)
+        preposition = "to" if operation == "enable" else "from"
+        summary = (
+            f"{past_tense} {operation_result.successful} selected {skill_label} "
+            f"{preposition} {provider_label}"
+        )
+        if operation_result.skipped:
+            state = "linked" if operation == "enable" else "unlinked"
+            summary += f", {operation_result.skipped} already {state}"
+
+        if operation_result.successful:
+            self.load_provider_skills_status()
+            self.load_provider_native_skills()
+            self.update_view()
+
+        self._notify_bulk_result(summary, operation_result)
 
     def action_refresh_codex_status(self) -> None:
         """Refresh provider skills link status from filesystem."""
