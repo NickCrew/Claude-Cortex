@@ -22,6 +22,14 @@ _logger = logging.getLogger(__name__)
 class _BulkCheckboxDialog(ModalScreen[Optional[Dict[str, List[str]]]]):
     """Shared selection actions for checkbox-based bulk dialogs."""
 
+    CSS = """
+    _BulkCheckboxDialog #dialog-hint {
+        height: auto;
+    }
+    """
+
+    SELECTION_HINT = "Tab/Shift+Tab move • Space toggle • a all • n none"
+
     def _checked_indices(self, checkbox_ids: List[str]) -> Optional[List[int]]:
         """Return selected indices, or ``None`` when lookup must abort.
 
@@ -188,7 +196,8 @@ class BulkSkillOperationDialog(_BulkCheckboxDialog):
                         )
 
                 yield Static(
-                    f"[dim]Space toggle • a all • n none • Enter to {operation_verb} • Esc cancel[/dim]",
+                    f"[dim]{self.SELECTION_HINT}\n"
+                    f"Enter to {operation_verb} • Esc cancel[/dim]",
                     id="dialog-hint",
                 )
 
@@ -330,7 +339,7 @@ class BulkSkillSelectionDialog(_BulkCheckboxDialog):
                         )
 
                 yield Static(
-                    f"[dim]Space toggle • a all • n none • "
+                    f"[dim]{self.SELECTION_HINT}\n"
                     f"e {self._enable_label.lower()} • "
                     f"d {self._disable_label.lower()} • Esc cancel[/dim]",
                     id="dialog-hint",

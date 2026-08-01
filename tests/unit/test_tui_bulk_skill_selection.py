@@ -141,9 +141,12 @@ def test_dialog_renders_markup_like_skill_name_as_plain_text() -> None:
             active_style = active_checkbox.label.spans[0].style
             assert active_style.foreground is not None
             assert active_style.foreground.ansi == 2
-            assert str(app.screen.query_one("#dialog-hint", Static).render()) == (
-                "Space toggle • a all • n none • e enable • d disable • " "Esc cancel"
+            hint = app.screen.query_one("#dialog-hint", Static)
+            assert str(hint.render()) == (
+                "Tab/Shift+Tab move • Space toggle • a all • n none\n"
+                "e enable • d disable • Esc cancel"
             )
+            assert hint.content_region.height >= 2
 
     asyncio.run(exercise_dialog())
 
@@ -411,9 +414,12 @@ def test_category_dialog_select_bindings_and_confirm_preserve_behavior() -> None
     async def exercise_dialog() -> None:
         async with app.run_test() as pilot:
             await pilot.pause()
-            assert str(app.screen.query_one("#dialog-hint", Static).render()) == (
-                "Space toggle • a all • n none • Enter to enable • Esc cancel"
+            hint = app.screen.query_one("#dialog-hint", Static)
+            assert str(hint.render()) == (
+                "Tab/Shift+Tab move • Space toggle • a all • n none\n"
+                "Enter to enable • Esc cancel"
             )
+            assert hint.content_region.height >= 2
             await pilot.press("n")
             assert all(not checkbox.value for checkbox in app.screen.query(Checkbox))
 

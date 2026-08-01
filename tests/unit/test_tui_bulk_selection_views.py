@@ -107,9 +107,10 @@ def test_configured_dialog_uses_agent_operation_copy() -> None:
             assert app.screen.query_one("#disable", Button).label.plain == (
                 "Unlink Selected (d)"
             )
-            assert "e link" in str(
-                app.screen.query_one("#dialog-hint", Static).render()
-            )
+            hint = str(app.screen.query_one("#dialog-hint", Static).render())
+            assert "Tab/Shift+Tab move" in hint
+            assert "Space toggle" in hint
+            assert "e link" in hint
 
     asyncio.run(exercise_dialog())
 
