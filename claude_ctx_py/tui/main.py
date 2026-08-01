@@ -378,6 +378,7 @@ class AgentTUI(App[None]):
         self.active_provider: SkillProvider = "codex"
         self.provider_skills_status: Dict[str, bool] = {}
         self.provider_native_skills: List[Dict[str, Any]] = []
+        self._bulk_skill_selection_open = False
         self.slash_commands: List[SlashCommandInfo] = []
         self._tasks_state_signature: Optional[str] = None
         # Asset browser state
@@ -6600,9 +6601,11 @@ class AgentTUI(App[None]):
 
         return BulkSkillOperationResult(successful, skipped, failures)
 
-    async def action_bulk_select_skills(self) -> None:
-        """Select arbitrary skills and enable or disable them in one operation."""
+    def action_bulk_select_skills(self) -> None:
+        """Open the bulk skill selection dialog."""
         if self.current_view != "skills":
+            return
+        if self._bulk_skill_selection_open:
             return
         if not self.skills:
             self.notify("No skills found", severity="warning", timeout=2)
@@ -6617,7 +6620,20 @@ class AgentTUI(App[None]):
             for skill in self.skills
         ]
         dialog = BulkSkillSelectionDialog(options)
-        result = await self.push_screen(dialog, wait_for_dismiss=True)
+        self._bulk_skill_selection_open = True
+        try:
+            self.push_screen(dialog, callback=self._handle_bulk_skill_selection)
+        except Exception:
+            self._bulk_skill_selection_open = False
+            raise
+
+    def _handle_bulk_skill_selection(
+        self, result: Optional[Dict[str, List[str]]]
+    ) -> None:
+        """Apply the operation returned by the bulk skill selection dialog."""
+        self._bulk_skill_selection_open = False
+        if self.current_view != "skills":
+            return
         if not result:
             return
 

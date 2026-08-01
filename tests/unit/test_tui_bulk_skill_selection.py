@@ -63,6 +63,37 @@ class BulkCategoryDialogApp(App[None]):
         self.result = result
 
 
+class BulkSkillActionApp(App[None]):
+    """Minimal real Textual host for the AgentTUI bulk-selection action."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.current_view = "skills"
+        self.skills = [{"slug": "one", "name": "One", "installed": False}]
+        self._bulk_skill_selection_open = False
+        self.applied: List[tuple[str, List[str]]] = []
+
+    def action_bulk_select_skills(self) -> None:
+        AgentTUI.action_bulk_select_skills(self)  # type: ignore[arg-type]
+
+    def _handle_bulk_skill_selection(
+        self, result: Optional[Dict[str, List[str]]]
+    ) -> None:
+        AgentTUI._handle_bulk_skill_selection(self, result)  # type: ignore[arg-type]
+
+    def _apply_bulk_skill_operation(
+        self, operation: str, selected_slugs: List[str]
+    ) -> BulkSkillOperationResult:
+        self.applied.append((operation, selected_slugs))
+        return BulkSkillOperationResult(successful=1, skipped=0, failures=[])
+
+    def load_skills(self) -> None:
+        return None
+
+    def update_view(self) -> None:
+        return None
+
+
 class FooterApp(App[None]):
     """Minimal host app for rendering the adaptive footer."""
 
@@ -117,6 +148,58 @@ def test_dialog_select_all_then_enable_returns_display_order() -> None:
             assert app.result == {"enable": ["first", "second"]}
 
     asyncio.run(exercise_dialog())
+
+
+def test_bulk_select_action_completes_in_real_textual_runtime() -> None:
+    app = BulkSkillActionApp()
+
+    async def exercise_action() -> None:
+        async with app.run_test() as pilot:
+            app.action_bulk_select_skills()
+            app.action_bulk_select_skills()
+            await pilot.pause()
+
+            assert isinstance(app.screen, BulkSkillSelectionDialog)
+            assert (
+                sum(
+                    isinstance(screen, BulkSkillSelectionDialog)
+                    for screen in app.screen_stack
+                )
+                == 1
+            )
+
+            await pilot.press("a")
+            await pilot.press("e")
+            await pilot.pause()
+
+            assert app.applied == [("enable", ["one"])]
+            assert app._bulk_skill_selection_open is False
+
+            app.action_bulk_select_skills()
+            await pilot.pause()
+
+            assert isinstance(app.screen, BulkSkillSelectionDialog)
+
+    asyncio.run(exercise_action())
+
+
+def test_bulk_select_real_callback_discards_result_after_view_change() -> None:
+    app = BulkSkillActionApp()
+
+    async def exercise_action() -> None:
+        async with app.run_test() as pilot:
+            app.action_bulk_select_skills()
+            await pilot.pause()
+            app.current_view = "agents"
+
+            await pilot.press("a")
+            await pilot.press("e")
+            await pilot.pause()
+
+            assert app.applied == []
+            assert app._bulk_skill_selection_open is False
+
+    asyncio.run(exercise_action())
 
 
 def test_dialog_disable_returns_only_checked_skills() -> None:
@@ -585,14 +668,62 @@ def test_bulk_select_action_ignores_non_skills_view() -> None:
     app.__dict__["_reactive_current_view"] = "agents"
     pushed: List[bool] = []
 
-    async def push_screen(*_args: object, **_kwargs: object) -> None:
+    def push_screen(*_args: object, **_kwargs: object) -> None:
         pushed.append(True)
 
     app.push_screen = push_screen  # type: ignore[method-assign]
 
-    asyncio.run(app.action_bulk_select_skills())
+    app.action_bulk_select_skills()
 
     assert pushed == []
+
+
+def test_bulk_select_action_opens_dialog_with_result_callback() -> None:
+    app = _bare_skills_app()
+    app.__dict__["_reactive_current_view"] = "skills"
+    screens: List[object] = []
+    callbacks: List[object] = []
+
+    def push_screen(
+        screen: object, callback: object = None, wait_for_dismiss: bool = False
+    ) -> None:
+        assert wait_for_dismiss is False
+        screens.append(screen)
+        callbacks.append(callback)
+
+    app.push_screen = push_screen  # type: ignore[method-assign]
+
+    app.action_bulk_select_skills()
+    app.action_bulk_select_skills()
+
+    assert len(screens) == 1
+    assert isinstance(screens[0], BulkSkillSelectionDialog)
+    assert screens[0].skills == [
+        ("inactive", "Inactive", False),
+        ("active", "Active", True),
+        ("failing", "Failing", False),
+    ]
+    assert callbacks == [app._handle_bulk_skill_selection]
+
+    app._handle_bulk_skill_selection(None)
+    app.action_bulk_select_skills()
+
+    assert len(screens) == 2
+
+
+def test_bulk_select_action_recovers_when_dialog_cannot_open() -> None:
+    app = _bare_skills_app()
+    app.__dict__["_reactive_current_view"] = "skills"
+
+    def push_screen(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("screen unavailable")
+
+    app.push_screen = push_screen  # type: ignore[method-assign]
+
+    with pytest.raises(RuntimeError, match="screen unavailable"):
+        app.action_bulk_select_skills()
+
+    assert app._bulk_skill_selection_open is False
 
 
 def test_bulk_select_action_warns_when_no_skills_are_available() -> None:
@@ -604,7 +735,7 @@ def test_bulk_select_action_warns_when_no_skills_are_available() -> None:
         lambda message, **kwargs: notices.append({"message": message, **kwargs})
     )
 
-    asyncio.run(app.action_bulk_select_skills())
+    app.action_bulk_select_skills()
 
     assert notices == [
         {
@@ -621,14 +752,6 @@ def test_bulk_select_action_routes_enable_and_refreshes_after_success() -> None:
     applied: List[tuple[str, List[str]]] = []
     refreshed: List[str] = []
     notices: List[Dict[str, object]] = []
-    screens: List[object] = []
-
-    async def push_screen(
-        screen: object, *, wait_for_dismiss: bool = False
-    ) -> Dict[str, List[str]]:
-        assert wait_for_dismiss is True
-        screens.append(screen)
-        return {"enable": ["inactive", "active"]}
 
     def apply_operation(
         operation: str, selected_slugs: List[str]
@@ -636,7 +759,6 @@ def test_bulk_select_action_routes_enable_and_refreshes_after_success() -> None:
         applied.append((operation, selected_slugs))
         return BulkSkillOperationResult(successful=1, skipped=1, failures=[])
 
-    app.push_screen = push_screen  # type: ignore[method-assign]
     app._apply_bulk_skill_operation = apply_operation  # type: ignore[method-assign]
     app.load_skills = lambda: refreshed.append("load")  # type: ignore[method-assign]
     app.update_view = lambda: refreshed.append("view")  # type: ignore[method-assign]
@@ -644,15 +766,8 @@ def test_bulk_select_action_routes_enable_and_refreshes_after_success() -> None:
         lambda message, **kwargs: notices.append({"message": message, **kwargs})
     )
 
-    asyncio.run(app.action_bulk_select_skills())
+    app._handle_bulk_skill_selection({"enable": ["inactive", "active"]})
 
-    assert len(screens) == 1
-    assert isinstance(screens[0], BulkSkillSelectionDialog)
-    assert screens[0].skills == [
-        ("inactive", "Inactive", False),
-        ("active", "Active", True),
-        ("failing", "Failing", False),
-    ]
     assert applied == [("enable", ["inactive", "active"])]
     assert refreshed == ["load", "view"]
     assert app.status_message == "Enabled 1 selected skill, 1 already enabled"
@@ -687,13 +802,6 @@ def test_bulk_select_action_reports_failure_boundary_without_refresh(
     refreshed: List[str] = []
     notices: List[Dict[str, object]] = []
 
-    async def push_screen(
-        _screen: object, *, wait_for_dismiss: bool = False
-    ) -> Dict[str, List[str]]:
-        assert wait_for_dismiss is True
-        return {"disable": ["active"]}
-
-    app.push_screen = push_screen  # type: ignore[method-assign]
     app._apply_bulk_skill_operation = (  # type: ignore[method-assign]
         lambda _operation, _selected: BulkSkillOperationResult(
             successful=0,
@@ -707,7 +815,7 @@ def test_bulk_select_action_reports_failure_boundary_without_refresh(
         lambda message, **kwargs: notices.append({"message": message, **kwargs})
     )
 
-    asyncio.run(app.action_bulk_select_skills())
+    app._handle_bulk_skill_selection({"disable": ["active"]})
 
     assert refreshed == []
     assert app.status_message == "Disabled 0 selected skills"
@@ -725,18 +833,39 @@ def test_bulk_select_action_cancel_does_not_apply_operation() -> None:
     app.__dict__["_reactive_current_view"] = "skills"
     applied: List[bool] = []
 
-    async def push_screen(_screen: object, *, wait_for_dismiss: bool = False) -> None:
-        assert wait_for_dismiss is True
-        return None
-
-    app.push_screen = push_screen  # type: ignore[method-assign]
     app._apply_bulk_skill_operation = (  # type: ignore[method-assign]
         lambda _operation, _selected: applied.append(True)
     )
 
-    asyncio.run(app.action_bulk_select_skills())
+    app._handle_bulk_skill_selection(None)
 
     assert applied == []
+
+
+def test_bulk_select_callback_ignores_result_after_view_change() -> None:
+    app = _bare_skills_app()
+    app.__dict__["_reactive_current_view"] = "agents"
+    app._bulk_skill_selection_open = True
+    applied: List[bool] = []
+    pushed: List[object] = []
+
+    app._apply_bulk_skill_operation = (  # type: ignore[method-assign]
+        lambda _operation, _selected: applied.append(True)
+    )
+
+    app._handle_bulk_skill_selection({"enable": ["inactive"]})
+
+    assert applied == []
+    assert app._bulk_skill_selection_open is False
+
+    app.__dict__["_reactive_current_view"] = "skills"
+    app.push_screen = (  # type: ignore[method-assign]
+        lambda screen, **_kwargs: pushed.append(screen)
+    )
+    app.action_bulk_select_skills()
+
+    assert len(pushed) == 1
+    assert isinstance(pushed[0], BulkSkillSelectionDialog)
 
 
 def test_bulk_select_action_ignores_unrecognized_dialog_result() -> None:
@@ -744,18 +873,11 @@ def test_bulk_select_action_ignores_unrecognized_dialog_result() -> None:
     app.__dict__["_reactive_current_view"] = "skills"
     applied: List[bool] = []
 
-    async def push_screen(
-        _screen: object, *, wait_for_dismiss: bool = False
-    ) -> Dict[str, List[str]]:
-        assert wait_for_dismiss is True
-        return {"unexpected": ["inactive"]}
-
-    app.push_screen = push_screen  # type: ignore[method-assign]
     app._apply_bulk_skill_operation = (  # type: ignore[method-assign]
         lambda _operation, _selected: applied.append(True)
     )
 
-    asyncio.run(app.action_bulk_select_skills())
+    app._handle_bulk_skill_selection({"unexpected": ["inactive"]})
 
     assert applied == []
 
@@ -767,26 +889,16 @@ def test_bulk_select_action_prefers_enable_when_result_contains_both_operations(
     app.__dict__["_reactive_current_view"] = "skills"
     applied: List[tuple[str, List[str]]] = []
 
-    async def push_screen(
-        _screen: object, *, wait_for_dismiss: bool = False
-    ) -> Dict[str, List[str]]:
-        assert wait_for_dismiss is True
-        return {
-            "enable": ["inactive"],
-            "disable": ["active"],
-        }
-
     def apply_operation(
         operation: str, selected_slugs: List[str]
     ) -> BulkSkillOperationResult:
         applied.append((operation, selected_slugs))
         return BulkSkillOperationResult(successful=0, skipped=1, failures=[])
 
-    app.push_screen = push_screen  # type: ignore[method-assign]
     app._apply_bulk_skill_operation = apply_operation  # type: ignore[method-assign]
     app.notify = lambda *_args, **_kwargs: None  # type: ignore[method-assign]
 
-    asyncio.run(app.action_bulk_select_skills())
+    app._handle_bulk_skill_selection({"enable": ["inactive"], "disable": ["active"]})
 
     assert applied == [("enable", ["inactive"])]
 
@@ -797,13 +909,6 @@ def test_bulk_select_action_reports_already_disabled_without_refresh() -> None:
     refreshed: List[str] = []
     notices: List[Dict[str, object]] = []
 
-    async def push_screen(
-        _screen: object, *, wait_for_dismiss: bool = False
-    ) -> Dict[str, List[str]]:
-        assert wait_for_dismiss is True
-        return {"disable": ["inactive"]}
-
-    app.push_screen = push_screen  # type: ignore[method-assign]
     app._apply_bulk_skill_operation = (  # type: ignore[method-assign]
         lambda _operation, _selected: BulkSkillOperationResult(
             successful=0,
@@ -817,7 +922,7 @@ def test_bulk_select_action_reports_already_disabled_without_refresh() -> None:
         lambda message, **kwargs: notices.append({"message": message, **kwargs})
     )
 
-    asyncio.run(app.action_bulk_select_skills())
+    app._handle_bulk_skill_selection({"disable": ["inactive"]})
 
     assert refreshed == []
     assert app.status_message == "Disabled 0 selected skills, 1 already disabled"
