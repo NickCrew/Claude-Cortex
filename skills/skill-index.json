@@ -25,8 +25,9 @@
     {
       "name": "agent-loops",
       "path": "agent-loops",
-      "description": "Complete operational workflow for implementer agents (Codex, Gemini, etc.) making code changes and writing tests. Drives all work through atomic commits — each loop operates on the smallest complete, reviewable change. Defines the Code Change Loop, Test Writing Loop, Lint Gate, and Issue Filing process with circuit breakers, severity levels, and escalation rules. Requires `cortex git commit` for all commits. Includes bundled provider-aware review scripts that keep same-model shell-outs as the last resort, plus a fresh-context Codex fallback for code review and test audit. Use this skill when starting any implementation task.",
+      "description": "Complete operational workflow for implementer agents (Codex, Gemini, etc.) making code changes and writing tests. Drives all work through atomic commits, with each loop operating on the smallest complete, reviewable change. Defines the Code Change Loop, Test Writing Loop, Lint Gate, and deferred finding tracking process with circuit breakers, severity levels, and escalation rules. Requires `cortex git commit` for all commits. Includes bundled provider-aware review scripts that keep same-model shell-outs as the last resort, plus a fresh-context Codex fallback for code review and test audit. Use this skill when starting any implementation task.",
       "keywords": [
+        "DEFERRED.md",
         "agent loops",
         "agent workflow",
         "atomic commit",
@@ -35,6 +36,8 @@
         "code change task",
         "code quality",
         "code review loop",
+        "deferred findings",
+        "deferred fixes",
         "filing issues from review findings",
         "implementation loop",
         "implementer",
@@ -43,6 +46,7 @@
         "linter",
         "remediation",
         "remediation cycle",
+        "session wrap-up",
         "specialist review",
         "starting implementation work",
         "test writing loop",

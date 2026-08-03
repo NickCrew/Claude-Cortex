@@ -1,6 +1,6 @@
 ---
 name: agent-loops
-description: Complete operational workflow for implementer agents (Codex, Gemini, etc.) making code changes and writing tests. Drives all work through atomic commits — each loop operates on the smallest complete, reviewable change. Defines the Code Change Loop, Test Writing Loop, Lint Gate, and Issue Filing process with circuit breakers, severity levels, and escalation rules. Requires `cortex git commit` for all commits. Includes bundled provider-aware review scripts that keep same-model shell-outs as the last resort, plus a fresh-context Codex fallback for code review and test audit. Use this skill when starting any implementation task.
+description: Complete operational workflow for implementer agents (Codex, Gemini, etc.) making code changes and writing tests. Drives all work through atomic commits, with each loop operating on the smallest complete, reviewable change. Defines the Code Change Loop, Test Writing Loop, Lint Gate, and deferred finding tracking process with circuit breakers, severity levels, and escalation rules. Requires `cortex git commit` for all commits. Includes bundled provider-aware review scripts that keep same-model shell-outs as the last resort, plus a fresh-context Codex fallback for code review and test audit. Use this skill when starting any implementation task.
 keywords:
   - agent loops
   - agent workflow
@@ -10,6 +10,9 @@ keywords:
   - code change task
   - code quality
   - code review loop
+  - deferred findings
+  - deferred fixes
+  - DEFERRED.md
   - filing issues from review findings
   - implementation loop
   - implementer
@@ -18,6 +21,7 @@ keywords:
   - linter
   - remediation
   - remediation cycle
+  - session wrap-up
   - specialist review
   - starting implementation work
   - test writing loop
@@ -615,12 +619,12 @@ There are three primary loops. They run sequentially — code loop, then test lo
 │                        CODE CHANGE LOOP                         │
 │  Implement → specialist-review → Remediate → specialist-review  │
 │  Exit: all P0/P1 findings resolved                              │
-│  Output: clean code + issues filed for P2+                      │
+│  Output: clean code + findings tracked for P2+                  │
 ├─────────────────────────────────────────────────────────────────┤
 │                        TEST WRITING LOOP                        │
 │  Audit → Write Tests → Verify → Re-audit → Remediate → ...    │
 │  Exit: all P0/P1 gaps covered, no bad tests                    │
-│  Output: tests passing + issues filed for P2+                   │
+│  Output: tests passing + findings tracked for P2+               │
 ├─────────────────────────────────────────────────────────────────┤
 │                        LINT GATE                                │
 │  Discover Linter → Auto-fix → Check → Remediate → Re-check    │
@@ -682,26 +686,21 @@ ENTRY: Next atomic commit from your decomposition plan.
                                                  └── Loop back to findings check
 ```
 
-### Deferred Findings Require Tracked Issues
+### Deferred Findings Require Tracking
 
-No loop closes with an unfixed finding unless there is a fixing commit, a tracked
-issue ID, or explicit user waiver. Specifically:
+No loop closes with an unfixed finding unless there is a fixing commit, a tracking
+record, or explicit user waiver. Specifically:
 
 - **P0 / P1**: Do not close the loop. Fix it or escalate to the user for approval.
-- **P2 / P3**: When the repository contains `.github/`, create a GitHub issue
-  **before** committing and exiting the loop. Follow the repository's task-management
-  guidance and issue templates. Include in the issue:
-  - Review/audit artifact path
-  - Finding ID and title (e.g., `P2-003: Missing input validation`)
-  - Affected file(s)
-  - Why it was deferred
-- In the final handoff message, list every deferred finding with its issue ID.
+- **P2 / P3 in repositories with `.github/`**: Create a GitHub issue before
+  committing and exiting the loop. Follow the repository's GitHub issue guidance.
+- **P2 / P3 in repositories without `.github/`**: Append a compact entry to the
+  agent-owned `DEFERRED.md` at the repository root before committing and exiting
+  the loop. Never stage or commit this temporary log.
 
-Do not silently carry deferred findings forward. Do not defer filing to "later".
-The issue must exist before the loop exit commit. If GitHub Issues are not available,
-follow the Repository Task-Management Policy in Loop 4: fix the finding, obtain an
-interactive user waiver, or stop the loop pending approval. Never create a local fix
-artifact.
+Do not silently carry deferred findings forward. The GitHub issue or `DEFERRED.md`
+entry must exist before the loop exit commit. Follow the detailed routing, reporting,
+wrap-up, and cleanup policy in Loop 4.
 
 ### Circuit Breaker
 
@@ -918,7 +917,7 @@ summary so humans know the audit path used.
 
 ## Loop 3: Lint Gate
 
-After the test writing loop exits cleanly, run the project linter against ALL files touched across both loops. Lint fixes are code changes — they may produce deferred findings or break tests — so the lint gate runs before issue filing.
+After the test writing loop exits cleanly, run the project linter against ALL files touched across both loops. Lint fixes are code changes: they may produce deferred findings or break tests, so the lint gate runs before deferred finding tracking.
 
 ### Linter Discovery
 
@@ -1017,16 +1016,13 @@ Lint findings use a **binary pass/fail** model — no P0/P1/P2 triage. Lint rule
 
 ---
 
-## Loop 4: Issue Filing Verification
+## Loop 4: Deferred Finding Verification and Session Wrap-Up
 
-Deferred findings should already have tracked issues from their respective loops
-(see "Deferred Findings Require Tracked Issues" above). This step verifies
-completeness: check that every deferred P2/P3 from all review and audit artifacts
-has a corresponding issue. File any that were missed.
+Verify that every deferred P2/P3 finding from all review and audit artifacts has
+either a GitHub issue or a compact `DEFERRED.md` entry. Add any missing records
+before closing the implementation loop.
 
-### Repository Task-Management Policy
-
-When filing deferred findings in this repository:
+### Repository Task-Management Routing
 
 - If `.github/` exists at the repository root, use GitHub Issues. This is an
   explicit tracker-precedence rule: the `.github/` signal selects the tracker.
@@ -1034,30 +1030,118 @@ When filing deferred findings in this repository:
   `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `README.md`, and files under
   `.github/ISSUE_TEMPLATE/`. Follow compatible guidance for GitHub issue templates,
   labels, projects, milestones, grouping, and required content.
-- Include enough context for another agent to execute without re-auditing:
-  - source review/audit artifact
-  - affected files/modules
-  - severity and user impact
-  - suggested fix direction
-  - acceptance criteria
-- Never create fix handoffs under `.cortex/fixes/`, `.agents/fixes/`, or any
-  equivalent local artifact directory. These files are not part of the review contract and consume
-  output without creating a tracked work item.
-- If `.github/` does not exist, GitHub issue tooling is unavailable, or the user
-  prohibits issue creation, do not create a substitute markdown artifact.
-  Treat tooling as unavailable only when no configured GitHub integration can
-  create the issue and `gh` is absent or `gh auth status` fails.
-  In an interactive session, fix the deferred finding immediately or obtain an
-  explicit user waiver before closing the loop. Record a waived finding only as a
-  compact ID and title in the final handoff.
-- In a non-interactive run where a GitHub issue cannot be created, default to
-  fixing the finding immediately. If that is not possible within the task scope,
-  halt the loop before its exit commit. Keep any earlier commits intact. In the
-  final handoff, write `Pending approval:` followed by the compact finding IDs and
-  titles. Do not close the loop or create a fix artifact.
-- Implementers may also choose to fix deferred findings immediately instead of filing, when appropriate.
+- Treat GitHub tooling as unavailable only when both conditions are true:
+  1. No configured GitHub integration can create the issue.
+  2. The `gh` command is absent or `gh auth status` fails.
+- If a GitHub issue cannot be created, fix the finding, obtain an interactive user
+  waiver, or stop the loop pending approval. Never create a local substitute for a
+  GitHub issue.
+- If `.github/` does not exist, use the session log policy below. Do not use
+  `.cortex/fixes/` or any equivalent artifact directory.
 
-### Issue Template
+### Non-GitHub Session Log
+
+Use `<repository-root>/DEFERRED.md` as a temporary session log. Resolve the exact
+repository root before writing. The log must start with this ownership sentinel:
+
+```markdown
+<!-- agent-loops-deferred-log:v1 -->
+# Deferred Findings
+```
+
+Apply these ownership and safety rules:
+
+- Create the file only when the first P2/P3 finding is deferred.
+- Never stage or commit it.
+- If `DEFERRED.md` exists without the exact sentinel, treat it as user-owned. Do
+  not read it as an agent log, overwrite it, append to it, or delete it. Ask the
+  user how to proceed.
+- Add one section per agent session. Use a stable client session or thread ID when
+  available. Otherwise create a timestamp-based session key on first write and
+  add a short random suffix. Reuse that key for the active conversation. A fresh
+  session starts a new section.
+- Keep the file across turns. The accounting boundary is the agent session, not an
+  individual turn.
+- Record each finding once. Update an existing entry instead of duplicating it.
+- Assign monotonically increasing `D001`, `D002`, and similar IDs within each
+  session section. The stable identity is `<session-key>/D001`.
+- Treat the log as a shared append-oriented file. Never rewrite it from a cached
+  copy. Immediately before each mutation, re-read the current file and apply the
+  smallest append or in-place patch possible. Re-read after the mutation and verify
+  the sentinel, the new or updated entry, and all previously observed entries. If
+  the patch or verification detects a concurrent change, retry against the latest
+  file instead of overwriting it.
+- Keep each finding on one compact line using this shape:
+
+```markdown
+## Session `<session-key>`
+- D001 | P2 | <title> | <file:line> | source: <artifact#finding> | why: <brief reason> | fix: <brief direction> | value: H/M/L | effort: XS/S/M/L
+```
+
+### Turn-End Reporting
+
+This reporting rule applies only to findings recorded in a non-GitHub
+`DEFERRED.md`. GitHub-routed findings use issue IDs in the normal handoff and do
+not contribute to this session count.
+
+At the end of every turn that used `agent-loops` and added log entries, report both
+the new entries and the active session total in one sentence:
+
+```text
+Deferred 3 P2 and 5 P3 fixes this turn. Session total: 9 (4 P2, 5 P3).
+```
+
+Do not print a zero-count sentence when the turn added no deferred findings.
+The session total counts only the active session section, not findings carried from
+earlier sessions.
+
+### Session Wrap-Up
+
+When you reasonably believe the current turn will end the agent session, read all
+open entries in the agent-owned log and:
+
+1. Give one concise summary line per issue.
+2. Identify one **Top Issue**, the most important or highest-return fix after
+   considering severity, user impact, risk reduction, dependency unblocking, and
+   effort.
+3. Identify the three **Quick Wins** with the best value-to-effort ratio. If fewer
+   than three qualify, list only those that do.
+4. For each recommendation, give a confidence percentage and band, the supporting
+   evidence, residual uncertainty, and what could materially change the ranking.
+5. Ask the user to choose exactly one: **Top Issue**, **Quick Wins**, **All Issues**,
+   or **None**.
+
+Do not delete the log while waiting for the choice. A selection applies to the
+snapshot of issues presented. **Top Issue**, **Quick Wins**, and **None** intentionally
+leave any unselected issues unfixed; those issues are not carried forward after
+cleanup. If selected work spans multiple turns, keep using the same log until all
+selected work is complete.
+
+### Fresh-Session Recovery
+
+When a fresh agent session is asked about deferred fixes, locate an agent-owned
+root `DEFERRED.md`, summarize every open entry, identify the Top Issue and Quick
+Wins, and present the same four choices. Do not require the original session context.
+
+### Cleanup After the Choice
+
+After the selected work is complete, or immediately after **None** is selected:
+
+1. Complete and verify selected fixes through the applicable code, test, and lint
+   loops.
+2. Resolve and validate the exact path `<repository-root>/DEFERRED.md`.
+3. Confirm it is a regular file with the exact ownership sentinel. In a Git
+   repository, also confirm the file is untracked.
+4. Run `trash -- "<repository-root>/DEFERRED.md"` without another prompt.
+5. Verify the path no longer exists.
+6. Give a very concise summary of fixes completed, then state that the log was
+   moved to trash. If **None** was selected, state that no fixes were applied.
+
+The user's choice authorizes this exact cleanup. Never use `rm` as a fallback. If
+`trash` is unavailable or validation fails, leave the file in place and report that
+cleanup is blocked. Do not delete the log when selected work is incomplete.
+
+### GitHub Issue Template
 
 Use the repository's issue template when one exists. Otherwise include at least:
 
@@ -1081,11 +1165,11 @@ Use the repository's issue template when one exists. Otherwise include at least:
 [How to verify this is done]
 ```
 
-### Filing Rules
+### GitHub Filing Rules
 
 - Within GitHub Issues, follow compatible repository task-management guidance when
   it conflicts with the filing defaults below. Tracker selection is governed by
-  the Repository Task-Management Policy above.
+  Repository Task-Management Routing above.
 - Create one issue per finding unless repository guidance says to group them. Do
   not batch unrelated findings.
 - Use only labels defined by the repository. Discover them with the available
@@ -1117,7 +1201,7 @@ Use the repository's issue template when one exists. Otherwise include at least:
 - Running auto-fix first, then manually fixing remaining lint issues
 - Verifying tests still pass after lint fixes
 - Escalating if lint cannot be resolved in 2 cycles
-- Filing P2/P3 issues when loop exits
+- Routing P2/P3 findings to GitHub Issues or the session log when loops exit
 - Escalating when circuit breaker triggers
 
 **You are NOT responsible for:**
@@ -1174,7 +1258,7 @@ These metrics help tune the loop — if you're consistently hitting 3 iterations
    │   ├── You: implement ONE commit's worth of change
    │   ├── specialist-review → Claude reviews diff, else non-self provider, else same-model last resort, else fresh-context Codex (max 3 cycles)
    │   ├── You: remediate P0/P1 → re-review with prior artifact
-   │   ├── File issues for P2/P3
+   │   ├── Track P2/P3 findings
    │   ├── Run tests → Pass?
    │   └── cortex git commit "type(scope): summary" <files>
    │       │
@@ -1185,7 +1269,7 @@ These metrics help tune the loop — if you're consistently hitting 3 iterations
    │   │   ├── You: verify tests pass locally
    │   │   ├── diff-test-audit → re-audit using the same reviewer chain (max 3 cycles)
    │   │   ├── You: remediate P0/P1 gaps and bad tests
-   │   │   ├── File issues for P2/P3
+   │   │   ├── Track P2/P3 findings
    │   │   ├── Run full test suite → Pass?
    │   │   └── cortex git commit "test(scope): summary" <files>
    │   │       │
@@ -1200,8 +1284,8 @@ These metrics help tune the loop — if you're consistently hitting 3 iterations
    └── Next atomic commit (back to step 3)
        │
        ▼
-4. ISSUE FILING
-   └── P2/P3 findings → tracked issues
+4. DEFERRED FINDING WRAP-UP
+   └── P2/P3 findings → GitHub Issues or session log
        │
        ▼
 5. PR READY FOR HUMAN REVIEW
