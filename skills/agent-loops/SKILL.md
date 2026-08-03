@@ -475,7 +475,8 @@ If the bundled script cannot get a usable artifact from any scripted provider:
 Act on findings:
 - **P0 (Security/Correctness Critical)**: Fix before merge.
 - **P1 (Reliability/Edge Cases)**: Fix in current sprint.
-- **P2 (Completeness/Confidence)**: Backlog.
+- **P2 (Completeness/Confidence)**: Follow the Loop 4 task-management policy when
+  deferred.
 
 #### Size Guards and `--jumbo`
 
@@ -681,22 +682,26 @@ ENTRY: Next atomic commit from your decomposition plan.
                                                  └── Loop back to findings check
 ```
 
-### Deferred Findings Are Mandatory Backlog Items
+### Deferred Findings Require Tracked Issues
 
-No loop closes with an unfixed finding unless there is a fixing commit, a backlog
-item ID, or explicit user waiver. Specifically:
+No loop closes with an unfixed finding unless there is a fixing commit, a tracked
+issue ID, or explicit user waiver. Specifically:
 
 - **P0 / P1**: Do not close the loop. Fix it or escalate to the user for approval.
-- **P2 / P3**: Create a backlog item **before** committing and exiting the loop.
-  Include in the backlog item:
+- **P2 / P3**: When the repository contains `.github/`, create a GitHub issue
+  **before** committing and exiting the loop. Follow the repository's task-management
+  guidance and issue templates. Include in the issue:
   - Review/audit artifact path
   - Finding ID and title (e.g., `P2-003: Missing input validation`)
   - Affected file(s)
   - Why it was deferred
-- In the final handoff message, list every deferred finding with its backlog item ID.
+- In the final handoff message, list every deferred finding with its issue ID.
 
-Do not silently carry deferred findings forward. Do not defer filing to "later" —
-the backlog item must exist before the loop exit commit.
+Do not silently carry deferred findings forward. Do not defer filing to "later".
+The issue must exist before the loop exit commit. If GitHub Issues are not available,
+follow the Repository Task-Management Policy in Loop 4: fix the finding, obtain an
+interactive user waiver, or stop the loop pending approval. Never create a local fix
+artifact.
 
 ### Circuit Breaker
 
@@ -1014,16 +1019,21 @@ Lint findings use a **binary pass/fail** model — no P0/P1/P2 triage. Lint rule
 
 ## Loop 4: Issue Filing Verification
 
-Deferred findings should already have backlog items from their respective loops
-(see "Deferred Findings Are Mandatory Backlog Items" above). This step verifies
+Deferred findings should already have tracked issues from their respective loops
+(see "Deferred Findings Require Tracked Issues" above). This step verifies
 completeness: check that every deferred P2/P3 from all review and audit artifacts
-has a corresponding backlog item. File any that were missed.
+has a corresponding issue. File any that were missed.
 
-### Backlog-First Policy
+### Repository Task-Management Policy
 
 When filing deferred findings in this repository:
 
-- If a `backlog/` folder exists at repo root **and** Backlog tooling is available (Backlog MCP tools and/or Backlog CLI), use Backlog to create tracked issues/tasks.
+- If `.github/` exists at the repository root, use GitHub Issues. This is an
+  explicit tracker-precedence rule: the `.github/` signal selects the tracker.
+- Read the repository's task-management guidance, including applicable
+  `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `README.md`, and files under
+  `.github/ISSUE_TEMPLATE/`. Follow compatible guidance for GitHub issue templates,
+  labels, projects, milestones, grouping, and required content.
 - Include enough context for another agent to execute without re-auditing:
   - source review/audit artifact
   - affected files/modules
@@ -1033,17 +1043,23 @@ When filing deferred findings in this repository:
 - Never create fix handoffs under `.cortex/fixes/`, `.agents/fixes/`, or any
   equivalent local artifact directory. These files are not part of the review contract and consume
   output without creating a tracked work item.
-- If Backlog is not available, do not create a substitute markdown artifact. In
-  an interactive session, fix the deferred finding immediately or obtain an
-  explicit user waiver before closing the loop. Record a waived finding only as
-  a compact ID and title in the final handoff.
-- If Backlog is not available and the run is non-interactive, default to fixing
-  the finding immediately. If that is not possible within the task scope, stop
-  and mark the final handoff with `status: pending-approval` plus the compact
-  finding IDs and titles. Do not close the loop or create a fix artifact.
+- If `.github/` does not exist, GitHub issue tooling is unavailable, or the user
+  prohibits issue creation, do not create a substitute markdown artifact.
+  Treat tooling as unavailable only when no configured GitHub integration can
+  create the issue and `gh` is absent or `gh auth status` fails.
+  In an interactive session, fix the deferred finding immediately or obtain an
+  explicit user waiver before closing the loop. Record a waived finding only as a
+  compact ID and title in the final handoff.
+- In a non-interactive run where a GitHub issue cannot be created, default to
+  fixing the finding immediately. If that is not possible within the task scope,
+  halt the loop before its exit commit. Keep any earlier commits intact. In the
+  final handoff, write `Pending approval:` followed by the compact finding IDs and
+  titles. Do not close the loop or create a fix artifact.
 - Implementers may also choose to fix deferred findings immediately instead of filing, when appropriate.
 
 ### Issue Template
+
+Use the repository's issue template when one exists. Otherwise include at least:
 
 ```markdown
 ## [P2/P3] [Module]: [Brief description]
@@ -1067,9 +1083,14 @@ When filing deferred findings in this repository:
 
 ### Filing Rules
 
-- One issue per finding. Do not batch unrelated findings.
-- P2 issues get the label `quality` or `test-gap` as appropriate.
-- P3 issues get the label `improvement`.
+- Within GitHub Issues, follow compatible repository task-management guidance when
+  it conflicts with the filing defaults below. Tracker selection is governed by
+  the Repository Task-Management Policy above.
+- Create one issue per finding unless repository guidance says to group them. Do
+  not batch unrelated findings.
+- Use only labels defined by the repository. Discover them with the available
+  GitHub tooling, such as `gh label list`, and check issue-template front matter.
+  Do not invent labels.
 - Issues from test audits reference the specific behavior from the gap report.
 - Issues include enough context that a different agent (or human) can pick them up without re-auditing.
 
