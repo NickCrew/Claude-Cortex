@@ -1030,9 +1030,17 @@ When filing deferred findings in this repository:
   - severity and user impact
   - suggested fix direction
   - acceptance criteria
-- If Backlog is not available, create a markdown handoff under `.cortex/fixes/`.
-  - Prefer naming by replacing `review` with `fix` from the source artifact name (`s/review/fix/`).
-  - If no review artifact name exists, use a descriptive `*-fix.md` filename.
+- Never create fix handoffs under `.cortex/fixes/`, `.agents/fixes/`, or any
+  equivalent local artifact directory. These files are not part of the review contract and consume
+  output without creating a tracked work item.
+- If Backlog is not available, do not create a substitute markdown artifact. In
+  an interactive session, fix the deferred finding immediately or obtain an
+  explicit user waiver before closing the loop. Record a waived finding only as
+  a compact ID and title in the final handoff.
+- If Backlog is not available and the run is non-interactive, default to fixing
+  the finding immediately. If that is not possible within the task scope, stop
+  and mark the final handoff with `status: pending-approval` plus the compact
+  finding IDs and titles. Do not close the loop or create a fix artifact.
 - Implementers may also choose to fix deferred findings immediately instead of filing, when appropriate.
 
 ### Issue Template
