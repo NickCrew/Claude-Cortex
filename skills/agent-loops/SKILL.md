@@ -1,6 +1,6 @@
 ---
 name: agent-loops
-description: Complete operational workflow for implementer agents (Codex, Gemini, etc.) making code changes and writing tests. Drives all work through atomic commits, with each loop operating on the smallest complete, reviewable change. Defines the Code Change Loop, Test Writing Loop, Lint Gate, and deferred finding tracking process with circuit breakers, severity levels, and escalation rules. Requires `cortex git commit` for all commits. Includes bundled provider-aware review scripts that keep same-model shell-outs as the last resort, plus a fresh-context Codex fallback for code review and test audit. Use this skill when starting any implementation task.
+description: Complete operational workflow for implementer agents (Codex, Gemini, etc.) making code changes and writing tests. Drives all work through atomic commits, with each loop operating on the smallest complete, reviewable change. Defines the Code Change Loop, Test Writing Loop, Lint Gate, required text self-review, and deferred finding tracking process with circuit breakers, severity levels, and escalation rules. Requires `cortex git commit` for all commits. Includes bundled provider-aware review scripts that keep same-model shell-outs as the last resort, plus a fresh-context Codex fallback for code review and test audit. Use this skill when starting any implementation task.
 keywords:
   - agent loops
   - agent workflow
@@ -25,6 +25,9 @@ keywords:
   - specialist review
   - starting implementation work
   - test writing loop
+  - text self-review
+  - documentation self-review
+  - commit message self-review
   - writing tests after implementation
 file_patterns:
   - '**/*.go'
@@ -51,6 +54,10 @@ reviewer. Prefer Claude via the bundled scripts. If Claude is unavailable, use a
 different model before asking your own model family to review. Same-model shell-outs
 are the last resort. You never grade your own homework.
 
+The **Fast Text Self-Review Gate** is the sole exception. It is a mechanical cleanup
+pass for human-facing text, not a semantic review of implementation or tests. Run it
+yourself, then keep the independent code review and test audit unchanged.
+
 **Bundled references:**
 - `references/testing-standards.md` — Test quality standards (how to write tests)
 - `references/audit-workflow.md` — Test gap discovery (how to find what's missing)
@@ -58,6 +65,7 @@ are the last resort. You never grade your own homework.
 - `references/review-prompt.md` — Code review prompt template for fallback reviewers
 - `references/audit-prompt.md` — Test audit prompt template for module-scope (full-contract) audits
 - `references/diff-audit-prompt.md` — Test audit prompt template for diff-scope (per-commit) audits; used by `diff-test-audit.sh` when `--git` is active
+- `references/text-self-review.md`: Required fast scan for documentation, other human-facing text, and commit messages
 
 **Bundled scripts:**
 - `$SKILL_DIR/scripts/specialist-review.sh` — Provider-aware Claude/Gemini/Codex CLI path for code review
@@ -134,6 +142,35 @@ When a review or audit is required, use this exact fallback chain:
 Treat fallback artifacts exactly like script-generated `REVIEW_FILE` or
 `REPORT_FILE` outputs in the loops below. Call out fallback usage in the handoff so
 humans know whether the review came from Claude, Gemini, Codex, or fresh-context Codex.
+
+---
+
+## Fast Text Self-Review Gate
+
+Read `references/text-self-review.md` before the first text gate in a session. Apply
+the gate to every human-facing text artifact you add or edit, including:
+
+- READMEs, documentation, tutorials, guides, changelogs, and release notes
+- PR, issue, and task text written as part of the implementation
+- User-facing UI copy, help text, error messages, docstrings, and prose comments
+- The commit subject and body
+- The final handoff
+
+Exclude generated or vendored text, exact quotations, commands, identifiers, and test
+fixture strings that are not intended as prose. Existing lines you did not edit are
+also out of scope.
+
+Run the gate after drafting and immediately before each commit or final handoff:
+
+1. Scan every added or edited in-scope line against the bundled reference.
+2. Treat every in-scope match or structural pattern as a finding.
+3. Fix every finding. Do not downgrade, defer, waive, or record it in issue tracking.
+4. Re-scan the revised text until no findings remain.
+5. For a commit, scan the message after drafting it. If the wording changes, scan it
+   again before running `cortex git commit`.
+
+A clean text gate is required even when the test audit is skipped as trivial. Do not
+mention the scan in the commit message. Describe only the substantive change.
 
 ---
 
@@ -597,7 +634,10 @@ The question at every step is: **"What is my next atomic commit?"** — not
 4. **Run existing tests before committing.** After implementation, after lint fixes,
    after any code change — verify the existing test suite passes. A commit that
    breaks existing tests is not atomic.
-5. **Commit messages follow Conventional Commits.** `<type>(scope): <summary>`.
+5. **Pass the text gate.** Scan all in-scope text in the commit and the proposed
+   commit subject and body. Fix every finding and re-scan until
+   clean before running `cortex git commit`.
+6. **Commit messages follow Conventional Commits.** `<type>(scope): <summary>`.
    The summary should describe *what changed*, not *what you were asked to do*.
 
 ### When to Split
@@ -613,6 +653,7 @@ If you find yourself in any of these situations, you need to split:
 ## Overview
 
 There are three primary loops. They run sequentially — code loop, then test loop, then lint gate.
+The text gate runs before every commit produced by those loops.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -823,6 +864,7 @@ Use a hybrid gate to avoid unnecessary friction while preserving confidence:
 
 - **Non-trivial code changes (default):** The test-writing loop is required. Do not close the loop without audit evidence from `diff-test-audit` or a fallback audit artifact, and a re-audit state with no unresolved P0/P1 gaps.
 - **Trivial changes (explicit exception):** Docs-only, comments-only, formatting-only, or rename-only edits may skip the audit loop.
+- **Text gate still required:** A trivial audit skip never skips the text self-review.
 - **Mandatory note for skips:** Every skip must include `audit skipped: trivial` with a one-line reason in the loop summary.
 - **Uncertainty rule:** If it is not clearly trivial, run the audit.
 
@@ -1191,6 +1233,7 @@ Use the repository's issue template when one exists. Otherwise include at least:
 - Writing test code
 - Running the full test suite before every commit
 - Using `cortex git commit` for all commits (not `git commit`) unless explicitly approved otherwise
+- Running the text gate on every human-facing text change, each commit message, and the final handoff; fixing every finding before proceeding
 - Committing at the end of every loop exit (code change, test writing, lint gate)
 - Running `"$SKILL_DIR/scripts/specialist-review.sh" --git -- <your-files>` after implementation; on remediation cycles, scope to remediated files and pass `--prior-review "$REVIEW_FILE"`
 - Running `"$SKILL_DIR/scripts/diff-test-audit.sh" <module> --git` (diff-scoped) for initial audit and each re-audit; reach for the `test-review` skill if you need a full module audit instead
@@ -1260,6 +1303,7 @@ These metrics help tune the loop — if you're consistently hitting 3 iterations
    │   ├── You: remediate P0/P1 → re-review with prior artifact
    │   ├── Track P2/P3 findings
    │   ├── Run tests → Pass?
+   │   ├── Text gate → fix every finding → re-scan clean
    │   └── cortex git commit "type(scope): summary" <files>
    │       │
    │   ├── TEST WRITING LOOP
@@ -1271,6 +1315,7 @@ These metrics help tune the loop — if you're consistently hitting 3 iterations
    │   │   ├── You: remediate P0/P1 gaps and bad tests
    │   │   ├── Track P2/P3 findings
    │   │   ├── Run full test suite → Pass?
+   │   │   ├── Text gate → fix every finding → re-scan clean
    │   │   └── cortex git commit "test(scope): summary" <files>
    │   │       │
    │   └── LINT GATE
@@ -1279,6 +1324,7 @@ These metrics help tune the loop — if you're consistently hitting 3 iterations
    │       ├── You: run lint check (max 2 cycles)
    │       ├── You: remediate remaining issues
    │       ├── Run full test suite → Pass?
+   │       ├── Text gate → fix every finding → re-scan clean
    │       └── cortex git commit "style(scope): summary" <files>
    │
    └── Next atomic commit (back to step 3)
@@ -1289,4 +1335,5 @@ These metrics help tune the loop — if you're consistently hitting 3 iterations
        │
        ▼
 5. PR READY FOR HUMAN REVIEW
+   └── Text gate → final handoff is clean
 ```
