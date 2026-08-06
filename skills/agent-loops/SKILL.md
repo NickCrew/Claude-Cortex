@@ -300,6 +300,18 @@ Provider selection:
 - Set `CLAUDE_EFFORT=low|medium|high|xhigh|max` or
   `CODEX_EFFORT=none|low|medium|high|xhigh|max` to control reviewer effort.
   Leave the variable unset to use the provider default.
+- For each atomic change, recommend `xhigh` for its first independent review or
+  audit invocation only. Set the effort variable for every configurable primary
+  provider that might be selected automatically, for example:
+  ```bash
+  CLAUDE_EFFORT=xhigh CODEX_EFFORT=xhigh \
+    "$SKILL_DIR/scripts/specialist-review.sh" --git -- src/parser/
+  ```
+- After that first invocation, stop using `xhigh` for every later review and audit
+  cycle associated with the same atomic change. Leave the effort variables unset
+  to use provider defaults, or set them to `high` when the remaining scope still
+  warrants additional reasoning. Do not carry an `xhigh` export into remediation
+  reviews or re-audits.
 - Enable a second reviewer with `AGENT_LOOPS_SECONDARY_PROVIDER=claude|gemini|codex`
   and optionally `AGENT_LOOPS_SECONDARY_MODEL=<model>` and
   `AGENT_LOOPS_SECONDARY_EFFORT=<effort>`. Use
@@ -499,6 +511,8 @@ Provider selection:
   family last, and uses the remaining provider in between.
 - Override per run with `--provider auto|claude|gemini|codex`.
 - Override by environment with `AGENT_LOOPS_LLM_PROVIDER` or `TEST_REVIEW_PROVIDER`.
+- Follow the per-atomic-change effort rule above. If the initial code review already
+  used `xhigh`, use the provider default or `high` for every audit and re-audit.
 - Set `AGENT_LOOPS_SELF_PROVIDER=claude|gemini|codex` when the current agent is not
   auto-detected. Codex sessions auto-detect themselves already.
 - The script validates the audit artifact shape before accepting it; invalid provider output is rejected and the next fallback is tried.
