@@ -42,10 +42,13 @@
 #   SPECIALIST_REVIEW_PROVIDER        Override provider for this script only
 #   CLAUDE_MODEL                      Claude model override (default: sonnet)
 #   GEMINI_MODEL                      Gemini model override
-#   CODEX_MODEL                       Codex model override
+#   CODEX_MODEL                       Codex model override (default: gpt-5.6-sol)
+#   CLAUDE_EFFORT                     Claude effort override
+#   CODEX_EFFORT                      Codex reasoning effort override
 #   AGENT_LOOPS_SECONDARY_PROVIDER    Optional second reviewer: claude|gemini|codex
 #   AGENT_LOOPS_SECONDARY_MODEL       Optional model for the second reviewer
-#   SPECIALIST_REVIEW_SECONDARY_*     Per-script secondary provider/model overrides
+#   AGENT_LOOPS_SECONDARY_EFFORT      Optional effort for the second reviewer
+#   SPECIALIST_REVIEW_SECONDARY_*     Per-script secondary provider/model/effort overrides
 
 set -euo pipefail
 
@@ -85,6 +88,7 @@ PATH_FILTERS=()
 REQUESTED_PROVIDER="${SPECIALIST_REVIEW_PROVIDER:-${AGENT_LOOPS_LLM_PROVIDER:-auto}}"
 SECONDARY_PROVIDER="${SPECIALIST_REVIEW_SECONDARY_PROVIDER:-${AGENT_LOOPS_SECONDARY_PROVIDER:-}}"
 SECONDARY_MODEL="${SPECIALIST_REVIEW_SECONDARY_MODEL:-${AGENT_LOOPS_SECONDARY_MODEL:-}}"
+SECONDARY_EFFORT="$(review_provider_secondary_effort "${SPECIALIST_REVIEW_SECONDARY_EFFORT:-}")"
 JUMBO="${AGENT_LOOPS_JUMBO:-0}"
 
 while [[ $# -gt 0 ]]; do
@@ -242,7 +246,7 @@ if [[ "$DIFF_LINES" -gt "$MAX_LINES" ]]; then
   if [[ "$JUMBO" == "1" ]]; then
     echo "Jumbo mode: bypassing size guard ($DIFF_LINES lines > $MAX_LINES limit)." >&2
     echo "  The full diff will be sent to the reviewer. Verify the chosen provider's" >&2
-    echo "  context window is large enough (Claude Opus/Sonnet, Gemini 2.5 Pro, GPT-5 all fit)." >&2
+    echo "  context window is large enough (Claude Opus/Sonnet, Gemini 2.5 Pro, GPT-5.6 Sol all fit)." >&2
   elif [[ "${AGENT_LOOPS_ALLOW_TRUNCATION:-0}" == "1" ]]; then
     echo "Warning: Diff is $DIFF_LINES lines. Truncating to $MAX_LINES (AGENT_LOOPS_ALLOW_TRUNCATION=1)." >&2
     TRUNCATED_FILE=$(mktemp /tmp/specialist-review-trunc.XXXXXX)
@@ -324,10 +328,12 @@ with open(sys.argv[4], 'w') as f:
 #   GEMINI_TIMEOUT            — Max seconds for Gemini CLI (default: 300)
 #   CODEX_TIMEOUT             — Max seconds for Codex CLI (default: 300)
 #   CLAUDE_MAX_BUDGET         — Max USD budget per Claude invocation (default: 2.00)
-#   CLAUDE_MODEL              — Optional Claude model override
-#   GEMINI_MODEL              — Optional Gemini model override
-#   CODEX_MODEL               — Optional Codex model override
-#   REVIEW_CONTEXT            — Lines of diff context, passed as -U<n> to git diff (default: 15)
+#   CLAUDE_MODEL              - Optional Claude model override
+#   GEMINI_MODEL              - Optional Gemini model override
+#   CODEX_MODEL               - Codex model override (default: gpt-5.6-sol)
+#   CLAUDE_EFFORT             - Optional Claude effort override
+#   CODEX_EFFORT              - Optional Codex reasoning effort override
+#   REVIEW_CONTEXT            - Lines of diff context, passed as -U<n> to git diff (default: 15)
 DEFAULT_TIMEOUT=300
 
 PROMPT_SIZE=$(wc -c <"$PROMPT_FILE" | tr -d ' ')
@@ -338,6 +344,9 @@ if [[ -n "$SECONDARY_PROVIDER" && "$SECONDARY_PROVIDER" != "none" && "$SECONDARY
   echo "Secondary provider: $SECONDARY_PROVIDER" >&2
   if [[ -n "$SECONDARY_MODEL" ]]; then
     echo "Secondary model override: $SECONDARY_MODEL" >&2
+  fi
+  if [[ -n "$SECONDARY_EFFORT" ]]; then
+    echo "Secondary effort override: $SECONDARY_EFFORT" >&2
   fi
 fi
 
@@ -463,7 +472,7 @@ _run_secondary_review() {
   rm -f "$secondary_artifact"
   START_TIME=$(date +%s)
   _heartbeat_start "Secondary $(review_provider_display_name "$SECONDARY_PROVIDER")" "$START_TIME"
-  if review_provider_run "$SECONDARY_PROVIDER" "$PROMPT_FILE" "$secondary_artifact" "$secondary_stderr" "$secondary_timeout" "$SECONDARY_MODEL"; then
+  if review_provider_run "$SECONDARY_PROVIDER" "$PROMPT_FILE" "$secondary_artifact" "$secondary_stderr" "$secondary_timeout" "$SECONDARY_MODEL" "$SECONDARY_EFFORT"; then
     _heartbeat_stop
   else
     local secondary_exit=$?
@@ -557,10 +566,16 @@ for PROVIDER in "${PROVIDERS[@]}"; do
     if [[ -n "${CLAUDE_MODEL:-}" ]]; then
       echo "Claude model override: ${CLAUDE_MODEL}" >&2
     fi
-  elif [[ -n "${GEMINI_MODEL:-}" ]]; then
+    if [[ -n "${CLAUDE_EFFORT:-}" ]]; then
+      echo "Claude effort override: ${CLAUDE_EFFORT}" >&2
+    fi
+  elif [[ "$PROVIDER" == "gemini" && -n "${GEMINI_MODEL:-}" ]]; then
     echo "Gemini model override: ${GEMINI_MODEL}" >&2
-  elif [[ "$PROVIDER" == "codex" && -n "${CODEX_MODEL:-}" ]]; then
-    echo "Codex model override: ${CODEX_MODEL}" >&2
+  elif [[ "$PROVIDER" == "codex" ]]; then
+    echo "Codex model: $(review_provider_model codex)" >&2
+    if [[ -n "${CODEX_EFFORT:-}" ]]; then
+      echo "Codex effort override: ${CODEX_EFFORT}" >&2
+    fi
   fi
 
   rm -f "$OUTPUT_FILE"

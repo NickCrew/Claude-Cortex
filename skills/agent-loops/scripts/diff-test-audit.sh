@@ -30,10 +30,13 @@
 #   CLAUDE_MAX_BUDGET        Max spend in USD per Claude invocation (default: 2.00)
 #   CLAUDE_MODEL             Claude model override (default: sonnet)
 #   GEMINI_MODEL             Optional Gemini model override
-#   CODEX_MODEL              Optional Codex model override
+#   CODEX_MODEL              Codex model override (default: gpt-5.6-sol)
+#   CLAUDE_EFFORT            Optional Claude effort override
+#   CODEX_EFFORT             Optional Codex reasoning effort override
 #   AGENT_LOOPS_SECONDARY_PROVIDER Optional second auditor: claude|gemini|codex
 #   AGENT_LOOPS_SECONDARY_MODEL    Optional model for the second auditor
-#   TEST_REVIEW_SECONDARY_*        Per-script secondary provider/model overrides
+#   AGENT_LOOPS_SECONDARY_EFFORT   Optional effort for the second auditor
+#   TEST_REVIEW_SECONDARY_*        Per-script secondary provider/model/effort overrides
 #   CLAUDE_DEBUG=1           Same as --debug flag
 #
 # All source, test, and reference content is inlined into the prompt.
@@ -85,6 +88,7 @@ DEBUG="${CLAUDE_DEBUG:-0}"
 REQUESTED_PROVIDER="${TEST_REVIEW_PROVIDER:-${AGENT_LOOPS_LLM_PROVIDER:-auto}}"
 SECONDARY_PROVIDER="${TEST_REVIEW_SECONDARY_PROVIDER:-${AGENT_LOOPS_SECONDARY_PROVIDER:-}}"
 SECONDARY_MODEL="${TEST_REVIEW_SECONDARY_MODEL:-${AGENT_LOOPS_SECONDARY_MODEL:-}}"
+SECONDARY_EFFORT="$(review_provider_secondary_effort "${TEST_REVIEW_SECONDARY_EFFORT:-}")"
 JUMBO="${AGENT_LOOPS_JUMBO:-0}"
 
 while [[ $# -gt 0 ]]; do
@@ -382,7 +386,7 @@ if [[ "$_TOTAL_BYTES" -gt "$MAX_CONTENT_BYTES" ]]; then
   if [[ "$JUMBO" == "1" ]]; then
     echo "Jumbo mode: bypassing size guard ($((_TOTAL_BYTES / 1024)) KB > $((MAX_CONTENT_BYTES / 1024)) KB limit)." >&2
     echo "  Full source + tests will be sent to the auditor. Verify the chosen provider's" >&2
-    echo "  context window is large enough (Claude Opus/Sonnet, Gemini 2.5 Pro, GPT-5 all fit)." >&2
+    echo "  context window is large enough (Claude Opus/Sonnet, Gemini 2.5 Pro, GPT-5.6 Sol all fit)." >&2
   elif [[ "${AGENT_LOOPS_ALLOW_TRUNCATION:-0}" == "1" ]]; then
     echo "Warning: Source + test content is $((_TOTAL_BYTES / 1024)) KB; truncating to $((MAX_CONTENT_BYTES / 1024)) KB (AGENT_LOOPS_ALLOW_TRUNCATION=1)." >&2
     # Allocate 2/3 to source, 1/3 to tests
@@ -499,6 +503,9 @@ if [[ -n "$SECONDARY_PROVIDER" && "$SECONDARY_PROVIDER" != "none" && "$SECONDARY
   if [[ -n "$SECONDARY_MODEL" ]]; then
     echo "Secondary model override: $SECONDARY_MODEL" >&2
   fi
+  if [[ -n "$SECONDARY_EFFORT" ]]; then
+    echo "Secondary effort override: $SECONDARY_EFFORT" >&2
+  fi
 fi
 
 # --- Pre-flight checks ---
@@ -614,7 +621,7 @@ _run_secondary_audit() {
   rm -f "$secondary_artifact"
   START_TIME=$(date +%s)
   _heartbeat_start "Secondary $(review_provider_display_name "$SECONDARY_PROVIDER")" "$START_TIME"
-  if review_provider_run "$SECONDARY_PROVIDER" "$SYSTEM_PROMPT_FILE" "$secondary_artifact" "$secondary_stderr" "$secondary_timeout" "$SECONDARY_MODEL"; then
+  if review_provider_run "$SECONDARY_PROVIDER" "$SYSTEM_PROMPT_FILE" "$secondary_artifact" "$secondary_stderr" "$secondary_timeout" "$SECONDARY_MODEL" "$SECONDARY_EFFORT"; then
     _heartbeat_stop
   else
     local secondary_exit=$?
@@ -698,10 +705,16 @@ for PROVIDER in "${PROVIDERS[@]}"; do
   echo "Trying provider: $(review_provider_display_name "$PROVIDER") (timeout ${TIMEOUT_SECONDS}s)" >&2
   if [[ "$PROVIDER" == "claude" ]]; then
     echo "Claude budget: \$${CLAUDE_MAX_BUDGET:-2.00}" >&2
-  elif [[ -n "${GEMINI_MODEL:-}" ]]; then
+    if [[ -n "${CLAUDE_EFFORT:-}" ]]; then
+      echo "Claude effort override: ${CLAUDE_EFFORT}" >&2
+    fi
+  elif [[ "$PROVIDER" == "gemini" && -n "${GEMINI_MODEL:-}" ]]; then
     echo "Gemini model override: ${GEMINI_MODEL}" >&2
-  elif [[ "$PROVIDER" == "codex" && -n "${CODEX_MODEL:-}" ]]; then
-    echo "Codex model override: ${CODEX_MODEL}" >&2
+  elif [[ "$PROVIDER" == "codex" ]]; then
+    echo "Codex model: $(review_provider_model codex)" >&2
+    if [[ -n "${CODEX_EFFORT:-}" ]]; then
+      echo "Codex effort override: ${CODEX_EFFORT}" >&2
+    fi
   fi
 
   rm -f "$OUTPUT_FILE"

@@ -294,14 +294,20 @@ Provider selection:
   family last, and uses the remaining provider in between.
 - Override per run with `--provider auto|claude|gemini|codex`.
 - Override by environment with `AGENT_LOOPS_LLM_PROVIDER` or `SPECIALIST_REVIEW_PROVIDER`.
-- Claude defaults to the current `sonnet` alias. Override provider models with
-  `CLAUDE_MODEL`, `GEMINI_MODEL`, or `CODEX_MODEL`.
+- Claude defaults to the current `sonnet` alias, and Codex defaults to
+  `gpt-5.6-sol`. Override provider models with `CLAUDE_MODEL`, `GEMINI_MODEL`,
+  or `CODEX_MODEL`.
+- Set `CLAUDE_EFFORT=low|medium|high|xhigh|max` or
+  `CODEX_EFFORT=none|low|medium|high|xhigh|max` to control reviewer effort.
+  Leave the variable unset to use the provider default.
 - Enable a second reviewer with `AGENT_LOOPS_SECONDARY_PROVIDER=claude|gemini|codex`
-  and optionally `AGENT_LOOPS_SECONDARY_MODEL=<model>`. Use
+  and optionally `AGENT_LOOPS_SECONDARY_MODEL=<model>` and
+  `AGENT_LOOPS_SECONDARY_EFFORT=<effort>`. Use
   `SPECIALIST_REVIEW_SECONDARY_PROVIDER` / `SPECIALIST_REVIEW_SECONDARY_MODEL`
-  for code-review only, or `TEST_REVIEW_SECONDARY_PROVIDER` /
-  `TEST_REVIEW_SECONDARY_MODEL` for test-audit only. The script preserves both
-  raw artifacts and emits one synthesized final artifact.
+  / `SPECIALIST_REVIEW_SECONDARY_EFFORT` for code-review only, or
+  `TEST_REVIEW_SECONDARY_PROVIDER` / `TEST_REVIEW_SECONDARY_MODEL` /
+  `TEST_REVIEW_SECONDARY_EFFORT` for test-audit only. The script preserves
+  both raw artifacts and emits one synthesized final artifact.
 - To conserve Claude usage while keeping a second signal, use:
   `CLAUDE_MODEL=sonnet AGENT_LOOPS_SECONDARY_PROVIDER=codex` or
   `CLAUDE_MODEL=sonnet AGENT_LOOPS_SECONDARY_PROVIDER=gemini`.
@@ -360,7 +366,7 @@ The guard behaves as a two-step decision gate, not a hard cap:
 
 `--jumbo` is a considered override, not a default. Use it only after the
 abort made you think about splitting. Modern provider context windows
-(Claude Opus/Sonnet 4.x, Gemini 2.5 Pro, GPT-5) can absorb the full
+(Claude Opus/Sonnet 4.x, Gemini 2.5 Pro, GPT-5.6 Sol) can absorb the full
 payload, but reviewers do their best work on focused diffs — so prefer
 splitting when it's natural, and reach for `--jumbo` when it isn't.
 

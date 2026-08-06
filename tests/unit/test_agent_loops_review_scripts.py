@@ -360,6 +360,66 @@ def test_review_provider_model_defaults_claude_to_sonnet(tmp_path: Path) -> None
 
 
 @pytest.mark.unit
+def test_review_provider_model_defaults_codex_to_gpt_5_6_sol(
+    tmp_path: Path,
+) -> None:
+    env = os.environ.copy()
+    env.pop("CODEX_MODEL", None)
+
+    result = _run_provider_helper("review_provider_model codex", tmp_path, env)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "gpt-5.6-sol"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("provider", ["gemini", "unknown"])
+def test_review_provider_effort_is_empty_for_unsupported_providers(
+    tmp_path: Path,
+    provider: str,
+) -> None:
+    env = os.environ.copy()
+    env["CLAUDE_EFFORT"] = "high"
+    env["CODEX_EFFORT"] = "max"
+
+    result = _run_provider_helper(f"review_provider_effort {provider}", tmp_path, env)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == ""
+
+
+@pytest.mark.unit
+def test_review_provider_secondary_effort_prefers_script_override(
+    tmp_path: Path,
+) -> None:
+    env = os.environ.copy()
+    env["AGENT_LOOPS_SECONDARY_EFFORT"] = "high"
+
+    inherited = _run_provider_helper("review_provider_secondary_effort", tmp_path, env)
+    overridden = _run_provider_helper(
+        "review_provider_secondary_effort low", tmp_path, env
+    )
+
+    assert inherited.returncode == 0, inherited.stderr
+    assert inherited.stdout.strip() == "high"
+    assert overridden.returncode == 0, overridden.stderr
+    assert overridden.stdout.strip() == "low"
+
+
+@pytest.mark.unit
+def test_review_provider_secondary_effort_is_empty_when_unset(
+    tmp_path: Path,
+) -> None:
+    env = os.environ.copy()
+    env.pop("AGENT_LOOPS_SECONDARY_EFFORT", None)
+
+    result = _run_provider_helper("review_provider_secondary_effort", tmp_path, env)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == ""
+
+
+@pytest.mark.unit
 def test_review_provider_run_uses_default_claude_model(tmp_path: Path) -> None:
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
@@ -381,6 +441,7 @@ echo "claude output"
     env = os.environ.copy()
     env["PATH"] = f"{fake_bin}:{env['PATH']}"
     env["CLAUDE_CODE_OAUTH_TOKEN"] = "test-token"
+    env["CLAUDE_EFFORT"] = "high"
     env.pop("CLAUDE_MODEL", None)
 
     result = _run_provider_helper(
@@ -390,7 +451,110 @@ echo "claude output"
     )
 
     assert result.returncode == 0, result.stderr
-    assert "--model sonnet" in claude_log.read_text(encoding="utf-8")
+    claude_args = claude_log.read_text(encoding="utf-8")
+    assert "--model sonnet" in claude_args
+    assert "--effort high" in claude_args
+
+
+@pytest.mark.unit
+def test_review_provider_run_uses_explicit_claude_effort_override(
+    tmp_path: Path,
+) -> None:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    claude_log = tmp_path / "claude.log"
+    prompt = tmp_path / "prompt.md"
+    output = tmp_path / "output.md"
+    stderr_log = tmp_path / "stderr.log"
+    prompt.write_text("review this\n", encoding="utf-8")
+
+    _write_executable(
+        fake_bin / "claude",
+        f"""#!/usr/bin/env bash
+echo "$@" > "{claude_log}"
+cat >/dev/null
+echo "claude output"
+""",
+    )
+
+    env = os.environ.copy()
+    env["PATH"] = f"{fake_bin}:{env['PATH']}"
+    env["CLAUDE_CODE_OAUTH_TOKEN"] = "test-token"
+    env["CLAUDE_EFFORT"] = "low"
+
+    result = _run_provider_helper(
+        f"PATH='{fake_bin}':\"$PATH\"; review_provider_run claude '{prompt}' '{output}' '{stderr_log}' 5 '' xhigh",
+        tmp_path,
+        env,
+    )
+
+    assert result.returncode == 0, result.stderr
+    claude_args = claude_log.read_text(encoding="utf-8")
+    assert "--effort xhigh" in claude_args
+    assert "--effort low" not in claude_args
+
+
+@pytest.mark.unit
+def test_review_provider_run_omits_unset_effort_arguments(tmp_path: Path) -> None:
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    claude_log = tmp_path / "claude.log"
+    codex_log = tmp_path / "codex.log"
+    prompt = tmp_path / "prompt.md"
+    claude_output = tmp_path / "claude-output.md"
+    codex_output = tmp_path / "codex-output.md"
+    stderr_log = tmp_path / "stderr.log"
+    prompt.write_text("review this\n", encoding="utf-8")
+
+    _write_executable(
+        fake_bin / "claude",
+        f"""#!/usr/bin/env bash
+echo "$@" > "{claude_log}"
+cat >/dev/null
+echo "claude output"
+""",
+    )
+    _write_executable(
+        fake_bin / "codex",
+        f"""#!/usr/bin/env bash
+echo "$@" > "{codex_log}"
+out_file=""
+prev=""
+for arg in "$@"; do
+  if [[ "$prev" == "-o" ]]; then
+    out_file="$arg"
+  fi
+  prev="$arg"
+done
+echo "codex output" > "$out_file"
+""",
+    )
+
+    env = os.environ.copy()
+    env["PATH"] = f"{fake_bin}:{env['PATH']}"
+    env["CLAUDE_CODE_OAUTH_TOKEN"] = "test-token"
+    env.pop("CLAUDE_EFFORT", None)
+    env.pop("CODEX_EFFORT", None)
+    env.pop("CODEX_MODEL", None)
+
+    claude_result = _run_provider_helper(
+        f"PATH='{fake_bin}':\"$PATH\"; review_provider_run claude '{prompt}' '{claude_output}' '{stderr_log}' 5",
+        tmp_path,
+        env,
+    )
+    codex_result = _run_provider_helper(
+        f"PATH='{fake_bin}':\"$PATH\"; review_provider_run codex '{prompt}' '{codex_output}' '{stderr_log}' 5",
+        tmp_path,
+        env,
+    )
+
+    assert claude_result.returncode == 0, claude_result.stderr
+    assert codex_result.returncode == 0, codex_result.stderr
+    claude_args = claude_log.read_text(encoding="utf-8")
+    codex_args = codex_log.read_text(encoding="utf-8")
+    assert "--effort" not in claude_args
+    assert "model_reasoning_effort" not in codex_args
+    assert "-m gpt-5.6-sol" in codex_args
 
 
 @pytest.mark.unit
@@ -454,6 +618,7 @@ echo "codex output" > "$out_file"
     env = os.environ.copy()
     env["PATH"] = f"{fake_bin}:{env['PATH']}"
     env["CODEX_MODEL"] = "codex-test"
+    env["CODEX_EFFORT"] = "max"
 
     result = _run_provider_helper(
         f"PATH='{fake_bin}':\"$PATH\"; review_provider_run codex '{prompt}' '{output}' '{stderr_log}' 5",
@@ -462,7 +627,9 @@ echo "codex output" > "$out_file"
     )
 
     assert result.returncode == 0, result.stderr
-    assert "-m codex-test" in codex_log.read_text(encoding="utf-8")
+    codex_args = codex_log.read_text(encoding="utf-8")
+    assert "-m codex-test" in codex_args
+    assert '-c model_reasoning_effort="max"' in codex_args
 
 
 @pytest.mark.unit
@@ -1527,6 +1694,8 @@ EOF
     env = os.environ.copy()
     env["PATH"] = f"{fake_bin}:{env['PATH']}"
     env["PYTHONPATH"] = str(REPO_ROOT)
+    env["CODEX_EFFORT"] = "high"
+    env["GEMINI_MODEL"] = "gemini-should-not-be-reported"
 
     result = _run(
         [
@@ -1547,6 +1716,9 @@ EOF
     review_path = Path(result.stdout.strip())
     assert review_path.exists()
     assert "codex review" in review_path.read_text(encoding="utf-8")
+    assert "Codex model: gpt-5.6-sol" in result.stderr
+    assert "Codex effort override: high" in result.stderr
+    assert "Gemini model override" not in result.stderr
 
     codex_args = codex_log.read_text(encoding="utf-8")
     assert "exec" in codex_args
@@ -1715,6 +1887,7 @@ EOF
     env["PYTHONPATH"] = str(REPO_ROOT)
     env["SPECIALIST_REVIEW_SECONDARY_PROVIDER"] = "codex"
     env["SPECIALIST_REVIEW_SECONDARY_MODEL"] = "gpt-review"
+    env["SPECIALIST_REVIEW_SECONDARY_EFFORT"] = "xhigh"
 
     result = _run(
         [
@@ -1743,6 +1916,7 @@ EOF
     assert "Secondary Review (codex)" in review_text
     assert "- P2: 1 findings (file issues)" in review_text
     assert "- **Verdict:** PASS WITH ISSUES" in review_text
+    assert "Secondary effort override: xhigh" in result.stderr
 
     raw_artifacts = {path.name for path in review_path.parent.glob("review-*.md")}
     assert any(".primary-gemini.md" in name for name in raw_artifacts)
@@ -1750,6 +1924,7 @@ EOF
 
     codex_args = codex_log.read_text(encoding="utf-8")
     assert "-m gpt-review" in codex_args
+    assert '-c model_reasoning_effort="xhigh"' in codex_args
 
 
 @pytest.mark.unit
@@ -1983,6 +2158,8 @@ EOF
 
     env = os.environ.copy()
     env["PATH"] = f"{fake_bin}:{env['PATH']}"
+    env["CODEX_EFFORT"] = "low"
+    env["GEMINI_MODEL"] = "gemini-should-not-be-reported"
 
     result = _run(
         [
@@ -2003,6 +2180,9 @@ EOF
     report_path = Path(result.stdout.strip())
     assert report_path.exists()
     assert "Test Gap Report: feature" in report_path.read_text(encoding="utf-8")
+    assert "Codex model: gpt-5.6-sol" in result.stderr
+    assert "Codex effort override: low" in result.stderr
+    assert "Gemini model override" not in result.stderr
 
     codex_args = codex_log.read_text(encoding="utf-8")
     assert "exec" in codex_args
@@ -2111,6 +2291,7 @@ EOF
     env["PYTHONPATH"] = str(REPO_ROOT)
     env["TEST_REVIEW_SECONDARY_PROVIDER"] = "codex"
     env["TEST_REVIEW_SECONDARY_MODEL"] = "gpt-audit"
+    env["TEST_REVIEW_SECONDARY_EFFORT"] = "low"
 
     result = _run(
         [
@@ -2139,6 +2320,7 @@ EOF
     assert "- Missing: 1" in report_text
     assert "- P1: 1" in report_text
     assert ":--------:" not in report_text
+    assert "Secondary effort override: low" in result.stderr
 
     raw_artifacts = {path.name for path in report_path.parent.glob("test-audit-*.md")}
     assert any(".primary-gemini.md" in name for name in raw_artifacts)
@@ -2146,6 +2328,7 @@ EOF
 
     codex_args = codex_log.read_text(encoding="utf-8")
     assert "-m gpt-audit" in codex_args
+    assert '-c model_reasoning_effort="low"' in codex_args
 
 
 @pytest.mark.unit

@@ -129,12 +129,39 @@ review_provider_model() {
       echo "${GEMINI_MODEL:-}"
       ;;
     codex)
-      echo "${CODEX_MODEL:-}"
+      echo "${CODEX_MODEL:-gpt-5.6-sol}"
       ;;
     *)
       echo ""
       ;;
   esac
+}
+
+review_provider_effort() {
+  local provider="$1"
+  local override="${2:-}"
+
+  if [[ -n "$override" ]]; then
+    echo "$override"
+    return 0
+  fi
+
+  case "$provider" in
+    claude)
+      echo "${CLAUDE_EFFORT:-}"
+      ;;
+    codex)
+      echo "${CODEX_EFFORT:-}"
+      ;;
+    *)
+      echo ""
+      ;;
+  esac
+}
+
+review_provider_secondary_effort() {
+  local script_override="${1:-}"
+  echo "${script_override:-${AGENT_LOOPS_SECONDARY_EFFORT:-}}"
 }
 
 review_provider_claude_auth() {
@@ -182,12 +209,15 @@ review_provider_run() {
   local stderr_log="$4"
   local timeout_seconds="$5"
   local model_override="${6:-}"
+  local effort_override="${7:-}"
 
   case "$provider" in
     claude)
       local max_budget="${CLAUDE_MAX_BUDGET:-2.00}"
       local model
+      local effort
       model="$(review_provider_model claude "$model_override")"
+      effort="$(review_provider_effort claude "$effort_override")"
 
       unset CLAUDECODE 2>/dev/null || true
 
@@ -211,6 +241,9 @@ review_provider_run() {
       fi
 
       claude_cmd+=(--model "$model")
+      if [[ -n "$effort" ]]; then
+        claude_cmd+=(--effort "$effort")
+      fi
 
       echo "Claude command: ${claude_cmd[*]}" >&2
       echo "Prompt size: $(wc -c <"$prompt_file" | tr -d ' ') bytes" >&2
@@ -253,11 +286,16 @@ review_provider_run() {
     codex)
       local -a cmd
       local model
+      local effort
       cmd=(codex exec --ephemeral --skip-git-repo-check -C "$(pwd -P)")
 
       model="$(review_provider_model codex "$model_override")"
+      effort="$(review_provider_effort codex "$effort_override")"
       if [[ -n "$model" ]]; then
         cmd+=(-m "$model")
+      fi
+      if [[ -n "$effort" ]]; then
+        cmd+=(-c "model_reasoning_effort=\"$effort\"")
       fi
       cmd+=(-s read-only -o "$output_file" -)
 

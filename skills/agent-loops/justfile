@@ -89,8 +89,11 @@ provider-env:
     @echo "  GEMINI_TIMEOUT            = ${GEMINI_TIMEOUT:-<unset>}"
     @echo "  CODEX_TIMEOUT             = ${CODEX_TIMEOUT:-<unset>}"
     @echo "  CLAUDE_MAX_BUDGET         = ${CLAUDE_MAX_BUDGET:-<unset>}"
+    @echo "  CLAUDE_MODEL              = ${CLAUDE_MODEL:-sonnet}"
+    @echo "  CLAUDE_EFFORT             = ${CLAUDE_EFFORT:-<unset>}"
     @echo "  GEMINI_MODEL              = ${GEMINI_MODEL:-<unset>}"
-    @echo "  CODEX_MODEL               = ${CODEX_MODEL:-<unset>}"
+    @echo "  CODEX_MODEL               = ${CODEX_MODEL:-gpt-5.6-sol}"
+    @echo "  CODEX_EFFORT              = ${CODEX_EFFORT:-<unset>}"
 
 # Show auto provider ordering with self-detection
 provider-order:
