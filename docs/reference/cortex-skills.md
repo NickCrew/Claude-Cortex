@@ -4,7 +4,7 @@ The skills built into Cortex — distinct from the 100+ ecosystem skills the
 package bundles. These are first-party, designed and maintained as part of the
 framework, and define how Cortex itself wants you to work.
 
-> **16 custom skills** covering implementation workflows, codebase analysis,
+> **17 custom skills** covering implementation workflows, codebase analysis,
 > documentation health, quality review, and authoring. For the broader curated
 > view across all installed skills, see the [Skill Showcase](skill-showcase.md).
 
@@ -15,6 +15,7 @@ framework, and define how Cortex itself wants you to work.
 | Skill | Category | Use when |
 |-------|----------|----------|
 | [`agent-loops`](#agent-loops) | Implementation | Starting any implementation task |
+| [`grok-delegation`](#grok-delegation) | Implementation | Handing a scoped change to grok instead of writing it |
 | [`atomic-commits`](#atomic-commits) | Implementation | Working tree has mixed uncommitted work |
 | [`multi-llm-consult`](#multi-llm-consult) | Implementation | Second opinion from Gemini / Codex / Qwen |
 | [`verification-before-completion`](#verification-before-completion) | Implementation | About to claim work is done |
@@ -35,8 +36,9 @@ framework, and define how Cortex itself wants you to work.
 
 ## Implementation workflows
 
-The day-to-day code change loop. These four skills compose: `agent-loops`
-drives the loop, `atomic-commits` shapes how work lands in git,
+The day-to-day code change loop. These skills compose: `agent-loops`
+drives the loop, `grok-delegation` runs it inverted when the implementation
+is delegated, `atomic-commits` shapes how work lands in git,
 `verification-before-completion` is the gate before any "done" claim, and
 `multi-llm-consult` is the escape hatch when a second opinion is warranted.
 
@@ -53,6 +55,23 @@ resort, plus a fresh-context Codex fallback for code review and test audit.
 
 **Use when:** Starting any implementation task with Codex, Gemini, or another
 implementer agent.
+
+---
+
+### `grok-delegation`
+
+**Hand implementation to the grok CLI and orchestrate the review yourself.**
+
+Runs `agent-loops` backwards. grok writes the code headlessly in a disposable
+git worktree while you write the spec, run the independent review, triage the
+findings, and own the commit. Bundles worktree lifecycle and dispatch scripts,
+reuses `agent-loops`' `specialist-review.sh` as the reviewer, and inherits its
+severity model and three-cycle circuit breaker. Enforced deny rules keep grok
+away from commits, pushes, and history rewrites; nothing reaches your working
+tree until you land it.
+
+**Use when:** A change is specifiable in writing without a conversation, and
+you would rather spend your context reviewing it than writing it.
 
 ---
 

@@ -25,7 +25,7 @@
     {
       "name": "agent-loops",
       "path": "agent-loops",
-      "description": "Complete operational workflow for implementer agents (Codex, Gemini, etc.) making code changes and writing tests. Drives all work through atomic commits, with each loop operating on the smallest complete, reviewable change. Defines the Code Change Loop, Test Writing Loop, Lint Gate, and deferred finding tracking process with circuit breakers, severity levels, and escalation rules. Requires `cortex git commit` for all commits. Includes bundled provider-aware review scripts that keep same-model shell-outs as the last resort, plus a fresh-context Codex fallback for code review and test audit. Use this skill when starting any implementation task.",
+      "description": "Complete operational workflow for implementer agents (Codex, Gemini, etc.) making code changes and writing tests. Drives all work through atomic commits, with each loop operating on the smallest complete, reviewable change. Defines the Code Change Loop, Test Writing Loop, Lint Gate, required text self-review, and deferred finding tracking process with circuit breakers, severity levels, and escalation rules. Requires `cortex git commit` for all commits. Includes bundled provider-aware review scripts that keep same-model shell-outs as the last resort, plus a fresh-context Codex fallback for code review and test audit. Use this skill when starting any implementation task.",
       "keywords": [
         "DEFERRED.md",
         "agent loops",
@@ -36,8 +36,10 @@
         "code change task",
         "code quality",
         "code review loop",
+        "commit message self-review",
         "deferred findings",
         "deferred fixes",
+        "documentation self-review",
         "filing issues from review findings",
         "implementation loop",
         "implementer",
@@ -50,6 +52,7 @@
         "specialist review",
         "starting implementation work",
         "test writing loop",
+        "text self-review",
         "writing tests after implementation"
       ],
       "file_patterns": [
@@ -1224,6 +1227,29 @@
         ".github/workflows/*.yml"
       ],
       "confidence": 0.82
+    },
+    {
+      "name": "grok-delegation",
+      "path": "grok-delegation",
+      "description": "Delegate implementation work to the grok CLI running headlessly in an isolated git worktree, then orchestrate review and remediation from this session. Inverts agent-loops so grok is the implementer while you stay the orchestrator and reviewer. Covers worktree isolation, headless dispatch with enforced deny rules, session-resumed remediation cycles, the three-cycle circuit breaker, and landing grok's diff into the working tree for a `cortex git commit`. Use when handing a scoped, self-contained code change to grok instead of writing it yourself.",
+      "keywords": [
+        "delegate to grok",
+        "delegated implementation",
+        "external implementer",
+        "grok",
+        "grok cli",
+        "grok delegation",
+        "grok implementer",
+        "hand off to grok",
+        "have grok do it",
+        "headless grok",
+        "orchestrate grok",
+        "reverse agent loop",
+        "shell out to grok",
+        "worktree isolation"
+      ],
+      "file_patterns": [],
+      "confidence": 0.72
     },
     {
       "name": "helm-chart-patterns",

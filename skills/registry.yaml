@@ -4789,9 +4789,41 @@ skills:
     dependencies: []
     status: active
     license: MIT
+  grok-delegation:
+    title: Grok Delegation
+    description: Delegate implementation work to the grok CLI running headlessly in an isolated git worktree, then orchestrate review and remediation from this session. Inverts agent-loops so grok is the implementer while you stay the orchestrator and reviewer. Covers worktree isolation, headless dispatch with enforced deny rules, session-resumed remediation cycles, the three-cycle circuit breaker, and landing grok's diff into the working tree for a `cortex git commit`. Use when handing a scoped, self-contained code change to grok instead of writing it yourself.
+    path: grok-delegation/SKILL.md
+    authors:
+    - nferguson
+    created: '2026-08-08'
+    updated: '2026-08-08'
+    categories:
+    - workflow
+    - meta
+    tags:
+    - implementation
+    - delegation
+    - grok
+    - review
+    - worktree
+    - orchestration
+    - reverse-agent-loop
+    version:
+      current: 1.0.0
+      history:
+      - version: 1.0.0
+        date: '2026-08-08'
+        notes: Initial release inverting agent-loops for a delegated implementer
+        changes:
+        - Disposable git worktree isolation with land and teardown lifecycle
+        - Headless grok dispatch with enforced deny rules and session-resumed cycles
+        - Reuses agent-loops specialist-review.sh as the independent reviewer
+    dependencies: []
+    status: active
+    license: MIT
 statistics:
-  total_skills: 153
-  active_skills: 153
+  total_skills: 154
+  active_skills: 154
   deprecated_skills: 0
   experimental_skills: 0
   by_category:
@@ -4803,11 +4835,11 @@ statistics:
     documentation: 22
     experimental: 0
     infrastructure: 6
-    meta: 38
+    meta: 39
     operations: 6
     product: 21
     research: 20
     security: 14
     testing: 29
-    workflow: 53
+    workflow: 54
     writing: 17

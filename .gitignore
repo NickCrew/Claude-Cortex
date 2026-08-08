@@ -86,3 +86,7 @@ skills/*.json
 !skills/skill-index.json
 skills/*.zip
 **/reviews/
+
+# grok-delegation: disposable worktrees and per-task agent state
+.grok-work/
+.agents/
