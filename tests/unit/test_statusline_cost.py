@@ -115,8 +115,8 @@ def test_default_bedrock_multiplier_still_applies(
 ) -> None:
     monkeypatch.setenv("CLAUDE_CODE_USE_BEDROCK", "1")
     out = format_default(data, config)
-    assert "(b5k)" in out
-    assert "$1.54" in out  # 1.23 * 1.25, two-decimal
+    assert "(bedrock)" in out
+    assert "$1.48" in out  # 1.23 * 1.20, two-decimal
 
 
 def test_oneline_hides_cost_on_subscription(data: StatusData, config: dict) -> None:

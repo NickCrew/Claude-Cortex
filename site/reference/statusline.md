@@ -61,6 +61,7 @@ needs the keys you want to change.
 | `show_node` | bool | `false` | Render the active Node.js version |
 | `show_cost` | `"auto"` \| bool | `"auto"` | Cost segment visibility — see [Cost display](#cost-display) |
 | `cache_ttl` | int | `5` | Seconds to cache expensive probes (git, etc.); `0` disables caching |
+| `theme` | `"ansi"` \| `"unafy"` | `"ansi"` | Color palette — see [Themes](#themes) |
 | `separator` | string | `" \| "` | String placed between segments on a line |
 | `icons` | map | *(see below)* | Per-segment glyph overrides |
 
@@ -103,6 +104,30 @@ icons:
   model: ""
 ```
 
+## Themes
+
+`theme` selects the color palette used for every segment:
+
+| Value | Behavior |
+|:------|:---------|
+| `"ansi"` *(default)* | Basic 16-color ANSI codes — unchanged from prior releases |
+| `"unafy"` | Unanet/Unafy brand palette, derived from `@unanet/unafy` design tokens |
+
+The `unafy` theme degrades automatically to match terminal capability:
+
+| Terminal support | Detected via | Rendering |
+|:------------------|:--------------|:----------|
+| Truecolor | `COLORTERM=truecolor` or `COLORTERM=24bit` | 24-bit `38;2;r;g;b` escape codes at the exact Unafy hex values |
+| 256-color | `TERM` contains `256color` | 8-bit `38;5;n` codes, nearest xterm-256 match per role |
+| Neither | *(fallback)* | Silently stays on the `ansi` palette |
+
+```yaml
+theme: unafy
+```
+
+Override for a single invocation with `--theme ansi` / `--theme unafy`, which
+takes precedence over `statusline.yaml`.
+
 ## Cost display
 
 The cost segment shows the session's running spend. Because that figure is only
@@ -131,7 +156,7 @@ renders under `"auto"` when **any** of these is set:
 | `CLAUDE_CODE_USE_BEDROCK` | AWS Bedrock |
 | `CLAUDE_CODE_USE_VERTEX` | GCP Vertex AI |
 
-Under Bedrock the displayed amount is scaled by 1.25× and tagged `(b5k)`.
+Under Bedrock the displayed amount is scaled by 1.20× and tagged `🪨 (bedrock)`.
 
 {: .important }
 > An API key configured through `/login` is stored in Claude Code's credential
@@ -149,6 +174,7 @@ flags in the `statusLine` setting.
 |:-----|:------------|
 | `-f`, `--format {default,oneline,json}` | Output format (default: `default`) |
 | `--color` / `--no-color` | Force ANSI colors on / off (auto-disabled when stdout is not a TTY) |
+| `--theme {ansi,unafy}` | Override `theme` for this invocation |
 | `--git` / `--no-git` | Override `show_git` |
 | `--venv` / `--no-venv` | Override `show_venv` |
 | `--kube` / `--no-kube` | Override `show_kube` |

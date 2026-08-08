@@ -14,6 +14,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -32,7 +33,7 @@ except Exception:
 # =========================================================================
 # File-based cache
 # =========================================================================
-CACHE_DIR = Path("/tmp/cortex-statusline-cache")
+CACHE_DIR = Path(tempfile.gettempdir()) / "cortex-statusline-cache"
 
 
 def _cache_key(namespace: str, cwd: str) -> Path:
@@ -66,8 +67,53 @@ def _cache_write(key: Path, value: str) -> None:
 # =========================================================================
 # Colors
 # =========================================================================
+def _ansi_truecolor(hex_color: str) -> str:
+    """Return a 24-bit foreground escape sequence for *hex_color*."""
+    h = hex_color.lstrip("#")
+    r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    return f"\033[38;2;{r};{g};{b}m"
+
+
+def _ansi_256(code: int) -> str:
+    """Return an 8-bit (256-color) foreground escape sequence for *code*."""
+    return f"\033[38;5;{code}m"
+
+
+# Unafy brand palette: role name -> (truecolor hex, nearest xterm-256 code).
+# Role names mirror the basic-ANSI attributes on `C` below so both themes
+# expose the same interface. Hex values are Unafy design tokens
+# (`--una-color-*` from @unanet/unafy); 256-codes are the closest xterm
+# cube/grayscale match for terminals without 24-bit support.
+UNAFY_PALETTE: Dict[str, tuple[str, int]] = {
+    "B_RED": ("#F44336", 203),  # error-500
+    "B_GRE": ("#5CCC5B", 77),  # success-400
+    "B_YEL": ("#F4A947", 215),  # warning-400
+    "B_BLU": ("#4CADF7", 75),  # blue-400
+    "B_MAG": ("#A974B8", 139),  # fuchsia-300
+    "B_CYA": ("#00C6FE", 45),  # cyan-300
+    "B_WHI": ("#FFFFFF", 231),  # white
+    "RED": ("#D32F2F", 160),  # error-700
+    "GRE": ("#2DB231", 35),  # success-600
+    "YEL": ("#ED9034", 209),  # warning-600
+    "BLU": ("#237FD5", 32),  # blue-700
+    "MAG": ("#9759A8", 97),  # fuchsia-400
+    "CYA": ("#009DF0", 39),  # cyan-600
+    "WHI": ("#D0D5DD", 188),  # gray-300
+}
+
+
+def _detect_color_tier() -> str:
+    """Detect terminal color support from the environment: "true", "256", or "basic"."""
+    if os.environ.get("COLORTERM") in ("truecolor", "24bit"):
+        return "true"
+    if "256color" in os.environ.get("TERM", ""):
+        return "256"
+    return "basic"
+
+
 class C:
-    """ANSI color codes."""
+    """ANSI color codes. Defaults to the basic-ANSI theme; call `use_theme`
+    to switch to the Unafy brand palette."""
 
     NC = "\033[0m"
     # Bright
@@ -91,8 +137,26 @@ class C:
     def disable(cls) -> None:
         """Disable all colors."""
         for attr in dir(cls):
-            if not attr.startswith("_") and attr != "disable":
+            if not attr.startswith("_") and attr != "disable" and attr != "use_theme":
                 setattr(cls, attr, "")
+
+    @classmethod
+    def use_theme(cls, theme: str) -> None:
+        """Switch the active palette to *theme* ("ansi" or "unafy").
+
+        "unafy" repaints every role with a Unafy brand color, using 24-bit
+        truecolor when the terminal advertises support and falling back to
+        the nearest 256-color match otherwise. Terminals with neither (the
+        "basic" tier) keep the default ANSI-16 codes already on the class.
+        """
+        if theme != "unafy":
+            return
+        tier = _detect_color_tier()
+        if tier == "basic":
+            return
+        for name, (hexval, code256) in UNAFY_PALETTE.items():
+            value = _ansi_truecolor(hexval) if tier == "true" else _ansi_256(code256)
+            setattr(cls, name, value)
 
 
 # =========================================================================
@@ -114,16 +178,24 @@ CONFIG: ConfigDict = {
     "git_show_assume_unchanged": False,
     "git_show_submodules": False,
     "cache_ttl": 5,
+    # Cost segment visibility: "auto" hides it on subscription/OAuth sessions
+    # (where the figure is notional, not billed) and shows it only under
+    # metered, per-token billing. True/False force it on/off.
+    "show_cost": "auto",
+    # Color theme: "ansi" (default, basic 16-color) or "unafy" (Unanet brand
+    # palette; degrades to 256-color or the ansi theme based on terminal
+    # support — see `C.use_theme`).
+    "theme": "ansi",
     "separator": " | ",
     "icons": {
-        "dir": "",
-        "git": "",
-        "tokens": "",
+        "dir": "",
+        "git": "",
+        "tokens": "",
         "in_tokens": "󰜮",
         "out_tokens": "󰜷",
-        "added": "",
-        "removed": "",
-        "model": "",
+        "added": "",
+        "removed": "",
+        "model": "",
         "kube": "󰒋",
         "aws": "",
         "docker": "",
@@ -528,6 +600,43 @@ def _get_icons(config: ConfigDict) -> IconMap:
     return {}
 
 
+# Environment variables that signal metered, per-token billing rather than a
+# flat-rate Pro/Max subscription. Order is irrelevant — any one is sufficient.
+# Covers a direct Anthropic API key, a gateway/proxy auth token, and the two
+# cloud backends (Bedrock, Vertex) that bill through the provider's account.
+_METERED_BILLING_ENV = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+)
+
+
+def _metered_billing() -> bool:
+    """True when an API key or cloud backend is driving per-token billing.
+
+    Claude Code's statusline payload carries no auth-method field, so an
+    environment probe is the only signal available to this subprocess. On a
+    subscription the reported ``cost`` is what the usage *would* cost on the
+    API, not money charged — none of these variables are set there.
+    """
+    return any(os.environ.get(name) for name in _METERED_BILLING_ENV)
+
+
+def _should_show_cost(config: ConfigDict) -> bool:
+    """Resolve cost-segment visibility from the ``show_cost`` config setting.
+
+    ``"auto"`` (default) defers to :func:`_metered_billing`; an explicit
+    bool forces the segment on or off regardless of billing detection — the
+    escape hatch for keys configured via ``/login`` (stored in credentials,
+    not the environment) or for users who simply want it hidden.
+    """
+    setting = config.get("show_cost", "auto")
+    if isinstance(setting, bool):
+        return setting
+    return _metered_billing()
+
+
 def format_default(data: StatusData, config: ConfigDict) -> str:
     """Default multi-line format."""
     sep = str(config.get("separator", " | "))
@@ -575,12 +684,14 @@ def format_default(data: StatusData, config: ConfigDict) -> str:
         f"{C.B_GRE}{icons.get('added', '')} {data.lines_added} "
         f"{C.B_RED}{icons.get('removed', '')} {data.lines_removed}{C.NC}"
     )
-    if os.environ.get("CLAUDE_CODE_USE_BEDROCK"):
-        cost_val = data.cost_usd * 1.25
-        cost = f"{C.GRE}~${cost_val:.2f} {C.WHI}(b5k){C.NC}"
-    else:
-        cost = f"{C.GRE}${data.cost_usd:.2f}{C.NC}"
-    line2_parts.extend([changes, cost])
+    line2_parts.append(changes)
+    if _should_show_cost(config):
+        if os.environ.get("CLAUDE_CODE_USE_BEDROCK"):
+            cost_val = data.cost_usd * 1.20
+            cost = f"{C.GRE}~${cost_val:.2f} {C.WHI}🪨 (bedrock){C.NC}"
+        else:
+            cost = f"{C.GRE}${data.cost_usd:.2f}{C.NC}"
+        line2_parts.append(cost)
     lines.append(sep.join(line2_parts))
 
     rate_parts = []
@@ -654,8 +765,9 @@ def format_oneline(data: StatusData, config: ConfigDict) -> str:
         f"{data.tokens_pct}%",
         f"↓{data.input_tokens} ↑{data.output_tokens}",
         f"+{data.lines_added}/-{data.lines_removed}",
-        f"${data.cost_usd:.2f}",
     ]
+    if _should_show_cost(config):
+        parts.append(f"${data.cost_usd:.2f}")
     return sep.join(parts)
 
 
@@ -704,6 +816,12 @@ def parse_args(argv: Iterable[str] | None = None) -> argparse.Namespace:
     parser.add_argument("-f", "--format", choices=FORMATTERS.keys(), default="default")
     parser.add_argument("--color", action="store_true", help="Force colors on")
     parser.add_argument("--no-color", action="store_true", help="Disable colors")
+    parser.add_argument(
+        "--theme",
+        choices=["ansi", "unafy"],
+        default=None,
+        help="Color theme (overrides the CONFIG `theme` key)",
+    )
 
     for name in ["git", "kube", "aws", "docker", "venv", "node"]:
         parser.add_argument(
@@ -735,13 +853,20 @@ def _apply_cli_overrides(config: ConfigDict, args: argparse.Namespace) -> None:
     ]:
         if getattr(args, key, None) is not None:
             config[key] = getattr(args, key)
+    if getattr(args, "theme", None) is not None:
+        config["theme"] = args.theme
 
 
-def _configure_colors(args: argparse.Namespace, stdout: TextIO) -> None:
+def _configure_colors(
+    config: ConfigDict, args: argparse.Namespace, stdout: TextIO
+) -> None:
     if getattr(args, "no_color", False):
         C.disable()
-    elif not getattr(args, "color", False) and not stdout.isatty():
+        return
+    if not getattr(args, "color", False) and not stdout.isatty():
         C.disable()
+        return
+    C.use_theme(str(config.get("theme", "ansi")))
 
 
 def _read_claude_data(stdin: TextIO) -> Dict[str, Any]:
@@ -869,7 +994,7 @@ def main(argv: Iterable[str] | None = None) -> int:
 
     config = _load_config(getattr(args, "config", None))
     _apply_cli_overrides(config, args)
-    _configure_colors(args, sys.stdout)
+    _configure_colors(config, args, sys.stdout)
 
     claude_data = _read_claude_data(sys.stdin)
     data = _build_status_data(claude_data, config)

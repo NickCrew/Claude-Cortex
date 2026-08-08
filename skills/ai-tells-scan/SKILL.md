@@ -117,3 +117,10 @@ The scan is invisible by default — it runs before the prose is presented and t
 > NOTE: kept "X — Y" construction at line 42; the contrast carries the argument and rewriting flattens it.
 
 This gives the user one place to check whether to push back on a specific judgment.
+
+## Commit Handling
+
+- This scan is prose polish, not a unit of work in its own right. Never create a new commit whose sole purpose is an AI-tells cleanup.
+- If the file already has an in-flight change (staged, or part of the task's working diff), fold the scan's fixes into that same change rather than adding a separate commit.
+- If the scan targets a file with no in-flight change to fold into and a commit is genuinely unavoidable, stop and ask the user how they want it committed rather than committing autonomously.
+- Commit messages must never reference this pass, in the subject or body. Describe only the substantive content change, if any. Ideally there is no record that a tells scan ran.

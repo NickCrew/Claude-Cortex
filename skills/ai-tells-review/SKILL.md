@@ -148,6 +148,13 @@ If the user accepts the rewrite offer:
 - **Vary cadence deliberately.** If the original was uniform, mix sentence lengths. If parallel, vary openers.
 - **Show the diff at the end.** Brief summary of what changed and why, organized by family. Not a line-by-line; a 3-5 bullet summary.
 
+## Commit Handling
+
+- This rewrite is prose polish, not a unit of work in its own right. Never create a new commit whose sole purpose is an AI-tells rewrite.
+- If the file already has an in-flight change (staged, or part of the task's working diff), fold the rewrite into that same change rather than adding a separate commit.
+- If the rewrite targets a file with no in-flight change to fold into and a commit is genuinely unavoidable, stop and ask the user how they want it committed rather than committing autonomously.
+- Commit messages must never reference this pass, in the subject or body. Describe only the substantive content change, if any. Ideally there is no record that a tells review ran.
+
 ## What This Skill Does Not Do
 
 - Replace `ai-tells-scan` for the surface pass (run that first, or accept that obvious tells will appear in the report).
