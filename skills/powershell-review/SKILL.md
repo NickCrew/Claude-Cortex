@@ -1,11 +1,11 @@
 ---
 name: powershell-review
-description: "Audit existing PowerShell scripts and code blocks for cross-platform safety, security vulnerabilities, performance issues, module hygiene, and style violations. Produces a prioritized findings report. Use when reviewing .ps1 files, CI/CD pipeline scripts, or any PowerShell code before deployment."
+description: "Audit existing PowerShell scripts and code blocks for cross-platform safety, security vulnerabilities, performance issues, module hygiene, destructive-operation and confirmation safety, and style violations. Produces a prioritized findings report. Use when reviewing .ps1 files, CI/CD pipeline scripts, or any PowerShell code before deployment."
 ---
 
 # PowerShell Review
 
-Audit existing PowerShell code against cross-platform safety, security, performance, module hygiene, CI/CD readiness, and style standards. Produces a prioritized findings report with line citations. This skill evaluates code you have already written -- it does not write new scripts.
+Audit existing PowerShell code against cross-platform safety, security, performance, module hygiene, CI/CD readiness, destructive-operation safety, and style standards. Produces a prioritized findings report with line citations. This skill evaluates code you have already written -- it does not write new scripts.
 
 ## When to Use
 
@@ -25,7 +25,7 @@ Audit existing PowerShell code against cross-platform safety, security, performa
 
 ## Review Dimensions
 
-Apply all six dimensions to every review unless the user scopes otherwise.
+Apply all seven dimensions to every review unless the user scopes otherwise.
 
 | #   | Dimension                 | What to look for                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | --- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -35,6 +35,7 @@ Apply all six dimensions to every review unless the user scopes otherwise.
 | 4   | **Module hygiene**        | Missing `#Requires -Modules`, deprecated modules (MSOnline, AzureAD retired March-May 2025), unpinned module versions in CI, `Install-Module` without `-Scope`, PSScriptAnalyzer pinned below 1.24.0 in CI (see version notes below)                                                                                                                                                                                                                 |
 | 5   | **CI/CD readiness**       | Missing `shell: pwsh` in GitHub Actions YAML, Azure DevOps `PowerShell@2` without `pwsh: true` on Windows agents (silently runs WinPS 5.1 instead of pwsh), no module caching step, `-OutputFormat NUnitXml` absent for test results, no `-ErrorAction Stop` on critical steps                                                                                                                                                                       |
 | 6   | **Style and structure**   | Missing `[CmdletBinding()]`, aliases in scripts (`ls`, `%`, `?`), no `try/catch` around external calls, missing `.SYNOPSIS`, no `Set-StrictMode -Version Latest`, reserved words used as function names (`AvoidReservedWordsAsFunctionNames` rule in PSScriptAnalyzer 1.25+)                                                                                                                                                                         |
+| 7   | **Destructive operation safety** | Mutations with no `SupportsShouldProcess`; a custom `[switch]$WhatIf` colliding with the built-in; a custom `-Force` that never sets `$ConfirmPreference = 'None'` and so does not suppress a `ConfirmImpact` prompt; `ShouldContinue` used as a confirmation (defaults to Yes, ignores `-Confirm:$false`); `PromptForChoice` with a destructive default index; `Read-Host` for any question with a known answer set, yes/no or menu (use `PromptForChoice`); `ConfirmImpact = 'High'` on a script that loops, producing one prompt per item; a helper that prompts without accepting a forwarded `-Force`; any prompt with no bypass, which hangs unattended |
 
 ---
 
@@ -62,8 +63,14 @@ Before judging, catalog what is present:
 - Any use of `Invoke-Expression` or its alias `iex`
 - Any use of `SecureString`, `Get-Random`, or `ConvertTo-SecureString`
 - Runspace or job creation (CLM propagation caveat applies)
+- Mutating operations (delete, overwrite, push, deploy) and whether each is inside a `ShouldProcess` block
+- Every prompt: `ShouldContinue`, `PromptForChoice`, `Read-Host`. Note for each whether a `-Force` or `-Confirm:$false` path reaches past it
+- Whether `ConfirmImpact` is declared, and whether the `ShouldProcess` calls it governs sit inside a loop
+- How the script is invoked (crontab, CI YAML, scheduled task, by hand). A prompt is only a defect if something runs it unattended
 
 This inventory prevents false positives (e.g., flagging a Windows-only script for Linux path issues when the author declared Windows-only scope).
+
+The invocation context matters most for dimension 7. An unbypassable prompt in a script only ever run by hand is a P2; the same prompt in a script wired to cron is a P0, because the failure presents as silence rather than an error.
 
 ### Phase 3: Evaluate
 
@@ -128,8 +135,8 @@ Each finding entry:
 
 | Priority | Criteria                                                                                                                                                                                                                                                                                                                                                            |
 | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **P0**   | Will break or produce incorrect results on declared target platform; security vulnerability (exposed credential, injection risk); data loss or destructive action without `-WhatIf`/`-Confirm`                                                                                                                                                                      |
-| **P1**   | Silent misbehavior likely: encoding mismatch, case-sensitivity assumption, deprecated API that still runs but returns wrong data (`SecureString` in new code, `Get-Random` in security contexts, AppLocker CLM as a security boundary), unpinned module that may break on next PSGallery update, Azure DevOps `PowerShell@2` without `pwsh: true` on Windows agents |
+| **P0**   | Will break or produce incorrect results on declared target platform; security vulnerability (exposed credential, injection risk); data loss or destructive action without `-WhatIf`/`-Confirm`; an unbypassable prompt in a script something runs unattended                                                                                                        |
+| **P1**   | Silent misbehavior likely: encoding mismatch, case-sensitivity assumption, deprecated API that still runs but returns wrong data (`SecureString` in new code, `Get-Random` in security contexts, AppLocker CLM as a security boundary), unpinned module that may break on next PSGallery update, Azure DevOps `PowerShell@2` without `pwsh: true` on Windows agents; a `-Force` switch that does not actually suppress the prompt, or a destructive confirmation that defaults to Yes |
 | **P2**   | Style violation, performance inefficiency, missing defensive structure (`[CmdletBinding()]`, `Set-StrictMode`, `.SYNOPSIS`) -- code works but is fragile or hard to maintain                                                                                                                                                                                        |
 
 ---

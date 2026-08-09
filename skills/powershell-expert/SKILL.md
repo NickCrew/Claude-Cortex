@@ -901,6 +901,236 @@ Set-AuthenticodeSignature -FilePath script.ps1 -Certificate $cert
 
 ---
 
+## ⚠️ Destructive Operations & Confirmation
+
+Any script that deletes, overwrites, or pushes to a remote needs `-WhatIf` and a confirmation path. PowerShell gives you four mechanisms with genuinely different semantics, and picking the wrong one produces either a script nobody can automate or a prompt that approves itself.
+
+### Start here
+
+```powershell
+[CmdletBinding(SupportsShouldProcess)]
+param(
+    [switch]$Force
+)
+```
+
+`SupportsShouldProcess` alone buys you the built-in `-WhatIf` and `-Confirm` common parameters. Never declare a custom `[switch]$WhatIf`: it collides with the built-in and the built-in stops working. Read `$WhatIfPreference` in the body, not `$WhatIf`.
+
+### The four mechanisms
+
+| Mechanism | Prompts when | Honors `-Confirm:$false` | Default answer | Use for |
+|---|---|---|---|---|
+| `$PSCmdlet.ShouldProcess()` | `ConfirmImpact` >= `$ConfirmPreference` | Yes | n/a | Gating each mutation, and getting `-WhatIf` for free |
+| `ConfirmImpact = 'High'` | Every `ShouldProcess` call | Yes | Yes | Single-action cmdlets |
+| `$PSCmdlet.ShouldContinue()` | Always | **No** | **Yes** | Rarely: see below |
+| `$Host.UI.PromptForChoice()` | Always | No, guard it yourself | **Whatever you set** | Bulk destructive work |
+
+### ConfirmImpact is per-call, not per-run
+
+`ConfirmImpact = 'High'` prompts on *every* `ShouldProcess` call, because the default `$ConfirmPreference` is `High`. That is right for `Remove-Item`. It is wrong for a script looping over 30 servers: the operator gets 30 prompts and starts hitting Enter to get through them, which is worse than one prompt they actually read.
+
+For anything that loops, prompt once before the loop with the full scope in the message, and leave the per-item `ShouldProcess` calls unprompted so `-WhatIf` still works.
+
+### A custom -Force does not suppress ConfirmImpact
+
+This is the trap that produces unautomatable scripts:
+
+```powershell
+# BROKEN: -Force does nothing to the prompt
+[CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
+param([switch]$Force)
+
+foreach ($x in $items) {
+    if ($PSCmdlet.ShouldProcess($x)) { ... }   # prompts even with -Force
+}
+```
+
+`$Force` is your parameter. PowerShell has never heard of it. To make it suppress the built-in prompt you have to set the preference variable yourself:
+
+```powershell
+if ($Force) { $ConfirmPreference = 'None' }
+```
+
+### ShouldContinue defaults to Yes and cannot be changed
+
+`ShouldContinue` renders `[Y] Yes [N] No [S] Suspend [?] Help (default is "Y")` and returns `$true` on Enter. There is no parameter to change that default. It also ignores `-Confirm:$false` entirely.
+
+For a confirmation that guards a fleet-wide delete, both properties are wrong: a stray keypress approves everything, and the idiomatic "don't ask me" flag does nothing. Use `PromptForChoice` with an explicit default index instead:
+
+```powershell
+function Confirm-Action {
+    <#
+    .SYNOPSIS
+        Asks the operator to confirm a destructive operation, defaulting to No
+
+    .DESCRIPTION
+        Call once per run, after the work list is built and printed, so the operator
+        sees the full scope before answering. Do not call it inside a loop.
+
+        Uses PromptForChoice rather than $PSCmdlet.ShouldContinue, which always defaults
+        to Yes and cannot be changed. Here Enter selects No.
+
+        Returns $true without prompting when -Force was passed, when -Confirm:$false set
+        $ConfirmPreference to None, or when -WhatIf is in effect. On a host with no console
+        the prompt throws; that is caught and treated as No, so an unattended run stops with
+        an actionable warning rather than an exception.
+
+    .PARAMETER Message
+        Body text stating what is about to happen, including the scope. Name the counts:
+        "This will delete 'release/26.4.0' from 32 repositories."
+
+    .PARAMETER Caption
+        Short title shown above the message.
+
+    .PARAMETER Force
+        Pass the calling script's own -Force switch as -Force:$Force. Skips the prompt.
+        Omitting the forward is the usual reason an outer -Force stops working.
+
+    .INPUTS
+        None. This function does not accept pipeline input.
+
+    .OUTPUTS
+        System.Boolean
+
+        True to proceed, False to abort.
+
+    .EXAMPLE
+        PS> if (-not (Confirm-Action -Message "Delete 32 branches." -Caption "Confirm")) {
+        PS>     Write-Host "Aborted."
+        PS>     exit 0
+        PS> }
+
+        The standard call. Prompts, and Enter aborts.
+
+    .EXAMPLE
+        PS> Confirm-Action -Message "..." -Caption "..." -Force:$Force
+
+        Forwards the caller's switch so one -Force covers the whole run.
+
+    .EXAMPLE
+        PS> $ConfirmPreference = 'None'
+        PS> Confirm-Action -Message "..." -Caption "..."
+        True
+
+        What -Confirm:$false sets. Returns immediately without prompting.
+
+    .NOTES
+        Every prompt is a potential unattended hang. Verify both bypasses before shipping:
+        the script must complete with no prompt under -Force and under -Confirm:$false.
+
+    .LINK
+        about_Preference_Variables
+
+    .LINK
+        about_Functions_CmdletBindingAttribute
+    #>
+    [CmdletBinding()]
+    [OutputType([bool])]
+    param(
+        [Parameter(Mandatory)][string]$Message,
+        [Parameter(Mandatory)][string]$Caption,
+        [switch]$Force
+    )
+
+    if ($Force) { return $true }
+    if ($WhatIfPreference) { return $true }
+    if ($ConfirmPreference -eq 'None') { return $true }   # this is what -Confirm:$false sets
+
+    $choices = [System.Management.Automation.Host.ChoiceDescription[]]@(
+        [System.Management.Automation.Host.ChoiceDescription]::new('&Yes', 'Proceed.'),
+        [System.Management.Automation.Host.ChoiceDescription]::new('&No', 'Abort without changing anything.')
+    )
+
+    try {
+        # Index 1 is the default, so Enter selects No.
+        return ($Host.UI.PromptForChoice($Caption, $Message, $choices, 1) -eq 0)
+    }
+    catch {
+        # A console-less host (cron, CI, redirected stdin) throws rather than prompting.
+        Write-Warning "Cannot prompt on this host. Re-run with -Force (or -Confirm:`$false)."
+        return $false
+    }
+}
+```
+
+Call it once, after the work list is built and printed, so the operator sees the scope before answering:
+
+```powershell
+if (-not (Confirm-Action -Force:$Force `
+        -Message "This will delete '$Branch' from $($repos.Count) repositories." `
+        -Caption "Confirm branch deletion")) {
+    Write-Host "Aborted."
+    exit 0
+}
+```
+
+### PromptForChoice, not Read-Host
+
+`Read-Host` is the wrong tool for any question with a known set of answers. It cannot be bypassed by `-Force` or `-Confirm:$false` unless you hand-roll the guard, takes no part in `-WhatIf`, accepts any string so you own the validation and the retry loop, has no default, and blocks forever on a host with no console instead of failing.
+
+`PromptForChoice` fixes all of that: fixed answers, a default you choose, accelerator keys, free `?` help text, and a clean exception when there is no console to prompt on.
+
+```powershell
+# BAD: unvalidated, unbypassable, no default, hangs headless
+$answer = Read-Host "Delete everything? (y/N)"
+if ($answer -ne 'y') { exit }
+
+# BAD: hand-rolled menu, needs its own validation and retry loop
+Write-Host "1) int  2) stage  3) prod"
+$n = Read-Host "Select environment"
+```
+
+Both become `PromptForChoice`. It is not limited to yes/no: pass as many choices as you need and it validates the input for you.
+
+```powershell
+$choices = [System.Management.Automation.Host.ChoiceDescription[]]@(
+    [System.Management.Automation.Host.ChoiceDescription]::new('&int',   'Integration. Safe to redeploy at will.')
+    [System.Management.Automation.Host.ChoiceDescription]::new('&stage', 'Staging. Shared with QA.')
+    [System.Management.Automation.Host.ChoiceDescription]::new('&prod',  'Production. Requires a change record.')
+)
+
+# Final argument is the zero-based default index. 0 selects the safest option here.
+$index = $Host.UI.PromptForChoice(
+    'Select environment',
+    'Which environment should this deploy to?',
+    $choices,
+    0)
+
+$environment = @('int', 'stage', 'prod')[$index]
+```
+
+The `&` marks the accelerator key, so `s` selects `stage`. The second string of each choice is what `?` prints, which is where the consequence of each option belongs.
+
+**Always pass the default index deliberately.** It is the answer an operator gives by reflex, so it should be the safe one: No for a destructive confirmation, the lowest-consequence environment for a target picker.
+
+Keep `Read-Host` for the two cases `PromptForChoice` genuinely cannot express:
+
+```powershell
+# Free-text with no known answer set
+$message = Read-Host "Commit message"
+
+# Secrets: -AsSecureString keeps it off the screen and out of history
+$token = Read-Host "Personal access token" -AsSecureString
+```
+
+Even then, prefer a parameter or an environment variable so the script can run unattended, and fall back to the prompt only when the value is absent.
+
+### Unattended runs
+
+Every prompt is a potential 3 AM hang. Before shipping, confirm the automation path end to end:
+
+```powershell
+# Should complete with no prompt
+pwsh ./script.ps1 -Force
+pwsh ./script.ps1 -Confirm:$false
+```
+
+If a helper function also prompts, the caller must forward its own `-Force` (`-Force:$Force`), or the outer flag stops at the function boundary.
+
+Worth testing structurally rather than by review: parse the script's AST and assert every prompt is reachable past a `-Force` check. Prompts are added one at a time by different people, and an unguarded one is invisible until it hangs.
+
+---
+
 ## ⚡ Performance Optimization
 
 ### PowerShell 7+ Features
@@ -1218,6 +1448,8 @@ Before running any PowerShell script, ensure:
 8. ✅ **Encoding Specified** - UTF-8 for cross-platform
 9. ✅ **Credentials Secure** - Never hardcoded
 10. ✅ **Verbose Logging** - `Write-Verbose` for debugging
+11. ✅ **Destructive Ops Gated** - `SupportsShouldProcess`, a confirmation that defaults to No, and a `-Force` path verified to run with no prompt
+12. ✅ **Prompts Use PromptForChoice** - `Read-Host` only for free text and secrets (`-AsSecureString`)
 
 ---
 
@@ -1261,6 +1493,31 @@ if (-not (Get-Module -ListAvailable -Name Az)) {
     Install-Module -Name Az -Force -Scope CurrentUser
 }
 Import-Module -Name Az
+```
+
+### Pitfall: -Force Does Not Skip a Built-In Confirmation
+
+```powershell
+# A custom [switch]$Force is your parameter, not PowerShell's. It has no effect on
+# prompts raised by ConfirmImpact, and none on ShouldContinue either.
+
+# Symptom: the script hangs in CI despite being invoked with -Force.
+
+# Fix 1: make -Force set the preference the engine actually reads
+if ($Force) { $ConfirmPreference = 'None' }
+
+# Fix 2: for a hand-rolled prompt, check every bypass yourself
+if ($Force -or $WhatIfPreference -or $ConfirmPreference -eq 'None') { $confirmed = $true }
+```
+
+### Pitfall: ShouldContinue Approves on Enter
+
+```powershell
+# ShouldContinue always renders (default is "Y") and returns $true on Enter.
+# There is no parameter to change it, and it ignores -Confirm:$false.
+
+# Fix: use PromptForChoice with an explicit default index of 1 (= No)
+$Host.UI.PromptForChoice($caption, $message, $choices, 1)
 ```
 
 ### Pitfall: Array Concatenation Performance
