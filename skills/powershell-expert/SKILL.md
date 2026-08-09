@@ -1319,30 +1319,189 @@ Invoke-WebRequest -Uri $url -OutFile "file.zip"
 
 ---
 
+## 📖 Comment-Based Help
+
+Every script and every exported function gets a complete help block. This is not decoration: it is what `Get-Help` reads, what `Get-Help -Full` renders, and in most shops the only documentation the thing will ever have. A half-filled block is worse than none, because `Get-Help` reports it as complete.
+
+### Required keywords
+
+| Keyword | Rule |
+|---|---|
+| `.SYNOPSIS` | One line, verb first, no trailing period. What it does, not how. |
+| `.DESCRIPTION` | The full behavior: side effects, defaults, prerequisites, what it will not do. Anything surprising belongs here, not in a code comment. |
+| `.PARAMETER <Name>` | **One per parameter, no exceptions.** Name must match exactly, including case. Give the default, the accepted values, and what happens when it is omitted. |
+| `.INPUTS` | The .NET types accepted from the pipeline, or `None` explicitly. Never leave it off. |
+| `.OUTPUTS` | The .NET type emitted, or `None`. Pair it with `[OutputType()]` on the function so the type is machine-readable too. |
+| `.EXAMPLE` | **At least three**, ordered simplest to most complete. |
+| `.NOTES` | Author, prerequisites, permissions, known limitations, exit codes. |
+| `.LINK` | One URI per keyword, repeated. Convention is for the first to read `Online version: <uri>`, which is what `Get-Help -Online` opens. |
+
+Situational keywords: `.COMPONENT`, `.ROLE`, `.FUNCTIONALITY` (searchable categories), `.EXTERNALHELP` (point at an XML help file instead, required for localization), and `.FORWARDHELPTARGETNAME` / `.FORWARDHELPCATEGORY` (redirect to another topic, as the built-in `help` function does to `Get-Help`).
+
+### There is no .SYNTAX keyword
+
+`Get-Help -Full` prints a SYNTAX section, but you never write it. It is generated from the `param` block, which is why it shows resolved types and positions like `[-InputPath] <String> [<CommonParameters>]`. Authoring `.SYNTAX` does nothing; the text is ignored.
+
+The way to fix a wrong-looking SYNTAX is to fix the parameter declarations: add `[Parameter(Mandatory)]`, type the parameters, set `Position`, declare parameter sets. Same goes for the per-parameter Required/Position/Default value table under PARAMETERS, which also comes from the declarations rather than from `.PARAMETER` text.
+
+### Rules that catch people out
+
+- A `.PARAMETER` whose name does not match a real parameter is silently dropped from `Get-Help`. Rename a parameter, rename its help block.
+- Every keyword must be at the start of its own line. Leading whitespace is fine; anything else on the line is not.
+- **A `#` line directly above `<#` silently kills the whole block.** This is the one that bites cross-platform scripts, because `#!/usr/bin/env pwsh` and `#Requires` are both `#` lines and both usually sit right there. PowerShell reads the run of comments as one unit and stops treating it as script help. `Get-Help` then falls back to printing the filename and generated syntax, which looks like output rather than an error.
+
+  ```powershell
+  #!/usr/bin/env pwsh
+  <#                      # <- help is invisible to Get-Help
+  .SYNOPSIS
+  ...
+
+  #!/usr/bin/env pwsh
+  #Requires -Version 7
+                          # <- one blank line, help binds
+  <#
+  .SYNOPSIS
+  ...
+  ```
+
+  One blank line is enough, and neither directive is affected: the shebang stays on line 1, and `#Requires` is honored anywhere in the file.
+
+- **A script whose first construct is a `function` needs at least two blank lines after `#>`.** With none or one, the block binds to the function and the script gets no help. Verified: zero and one both fail, two works. A script with a `param` statement binds with no blank line, but leave one in anyway so the rule is uniform.
+- An ordinary `#` comment *between* `#>` and `param` does not detach the help, it gets absorbed into it and appears appended to your synopsis. Keep the gap blank.
+- In a function, the block may sit above the `function` keyword, at the top of the body, or at the bottom of the body. Microsoft's own example puts it last. Pick one and be consistent; top of body is the most common.
+- `.EXAMPLE` takes no title. The first line is the command, the rest is the explanation.
+- Give each example a distinct purpose: the common case, the flag that changes behavior, the unattended invocation, the pipeline form.
+- Parameter descriptions can also be written as `#` comments inside the `param` block, and `Get-Help` reads them as `.PARAMETER`. It works, but it splits the documentation across two places. Prefer the help block.
+
+### Full template
+
+```powershell
+<#
+.SYNOPSIS
+    Removes a release branch from every repository where it is fully merged
+
+.DESCRIPTION
+    Iterates the repositories in config.json and deletes the named branch from each
+    one, skipping any repository where the branch still carries unmerged commits.
+
+    Prompts once before the first deletion, listing the full scope. The prompt
+    defaults to No. Pass -Force or -Confirm:$false to run unattended.
+
+    Requires GITLAB_PERSONAL_ACCESS_TOKEN in the environment. Never deletes a
+    default or protected branch, regardless of -Force.
+
+.PARAMETER Branch
+    Branch to delete, without the refs/heads prefix. Required.
+
+.PARAMETER RepositoryFilter
+    Regex limiting which repository slugs are touched. Omitted, every repository
+    in config.json is considered.
+
+.PARAMETER Force
+    Skips the confirmation prompt. Required for unattended runs; -Confirm:$false
+    has the same effect. Does not override the merged-state or protected-branch checks.
+
+.INPUTS
+    None. This script does not accept pipeline input.
+
+.OUTPUTS
+    System.Management.Automation.PSCustomObject
+
+    One object per repository, with Slug, Deleted, and Reason properties.
+
+.EXAMPLE
+    PS> ./Remove-ReleaseBranch.ps1 -Branch release/26.4.0 -WhatIf
+
+    Lists what would be deleted without touching anything. Always start here.
+
+.EXAMPLE
+    PS> ./Remove-ReleaseBranch.ps1 -Branch release/26.4.0
+
+    Deletes across every repository, prompting once first.
+
+.EXAMPLE
+    PS> ./Remove-ReleaseBranch.ps1 -Branch release/26.4.0 -RepositoryFilter '^compass'
+
+    Restricts the run to repositories whose slug starts with "compass".
+
+.EXAMPLE
+    PS> ./Remove-ReleaseBranch.ps1 -Branch release/26.4.0 -Force |
+    PS>     Where-Object { -not $_.Deleted }
+
+    Unattended form with no prompt, reporting only the repositories that were skipped.
+
+.NOTES
+    Author:  Platform Engineering
+    Version: 2.1.0
+    Requires GITLAB_PERSONAL_ACCESS_TOKEN with api scope.
+
+    Exit codes: 0 success, 1 token missing or invalid, 2 aborted at the prompt.
+
+.LINK
+    Online version: https://docs.gitlab.com/ee/api/branches.html
+
+.LINK
+    Remove-Item
+#>
+```
+
+Verify it renders before shipping. A help block that silently failed to bind looks identical to one you never wrote:
+
+```powershell
+Get-Help ./Remove-ReleaseBranch.ps1 -Full
+Get-Help ./Remove-ReleaseBranch.ps1 -Examples
+
+# Did the block bind at all? Empty or filename-only means it did not.
+(Get-Help ./Remove-ReleaseBranch.ps1).Synopsis
+
+# Catches a .PARAMETER block whose name no longer matches a real parameter
+(Get-Help ./Remove-ReleaseBranch.ps1).parameters.parameter.name
+```
+
+Reference: [Examples of Comment-based Help](https://learn.microsoft.com/en-us/powershell/scripting/developer/help/examples-of-comment-based-help)
+
+---
+
 ## 🏗️ Script Structure Best Practices
 
 ```powershell
 <#
 .SYNOPSIS
-    Brief description
+    Greets a user by name
 
 .DESCRIPTION
-    Detailed description
+    Writes a greeting for the supplied name. See the Comment-Based Help section
+    above for the full set of required keywords.
 
 .PARAMETER Name
-    Parameter description
+    Name to greet. Required.
+
+.INPUTS
+    None.
+
+.OUTPUTS
+    System.String
 
 .EXAMPLE
     PS> .\script.ps1 -Name "John"
-    Example usage
+
+    Writes "Hello, John".
+
+.EXAMPLE
+    PS> .\script.ps1 -Name "John" -Verbose
+
+    Same, with progress written to the verbose stream.
 
 .NOTES
     Author: Your Name
     Version: 1.0.0
-    Date: 2025-01-01
+
+.LINK
+    Write-Output
 #>
 
 [CmdletBinding()]
+[OutputType([string])]
 param(
     [Parameter(Mandatory=$true)]
     [string]$Name
@@ -1450,6 +1609,7 @@ Before running any PowerShell script, ensure:
 10. ✅ **Verbose Logging** - `Write-Verbose` for debugging
 11. ✅ **Destructive Ops Gated** - `SupportsShouldProcess`, a confirmation that defaults to No, and a `-Force` path verified to run with no prompt
 12. ✅ **Prompts Use PromptForChoice** - `Read-Host` only for free text and secrets (`-AsSecureString`)
+13. ✅ **Help Complete** - `.SYNOPSIS`, `.DESCRIPTION`, one `.PARAMETER` per parameter, `.INPUTS`, `.OUTPUTS`, 3+ `.EXAMPLE`, `.NOTES`, `.LINK`; verified with `Get-Help -Full`
 
 ---
 

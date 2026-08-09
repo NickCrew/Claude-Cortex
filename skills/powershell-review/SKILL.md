@@ -25,7 +25,7 @@ Audit existing PowerShell code against cross-platform safety, security, performa
 
 ## Review Dimensions
 
-Apply all seven dimensions to every review unless the user scopes otherwise.
+Apply all eight dimensions to every review unless the user scopes otherwise.
 
 | #   | Dimension                 | What to look for                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | --- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -36,6 +36,7 @@ Apply all seven dimensions to every review unless the user scopes otherwise.
 | 5   | **CI/CD readiness**       | Missing `shell: pwsh` in GitHub Actions YAML, Azure DevOps `PowerShell@2` without `pwsh: true` on Windows agents (silently runs WinPS 5.1 instead of pwsh), no module caching step, `-OutputFormat NUnitXml` absent for test results, no `-ErrorAction Stop` on critical steps                                                                                                                                                                       |
 | 6   | **Style and structure**   | Missing `[CmdletBinding()]`, aliases in scripts (`ls`, `%`, `?`), no `try/catch` around external calls, missing `.SYNOPSIS`, no `Set-StrictMode -Version Latest`, reserved words used as function names (`AvoidReservedWordsAsFunctionNames` rule in PSScriptAnalyzer 1.25+)                                                                                                                                                                         |
 | 7   | **Destructive operation safety** | Mutations with no `SupportsShouldProcess`; a custom `[switch]$WhatIf` colliding with the built-in; a custom `-Force` that never sets `$ConfirmPreference = 'None'` and so does not suppress a `ConfirmImpact` prompt; `ShouldContinue` used as a confirmation (defaults to Yes, ignores `-Confirm:$false`); `PromptForChoice` with a destructive default index; `Read-Host` for any question with a known answer set, yes/no or menu (use `PromptForChoice`); `ConfirmImpact = 'High'` on a script that loops, producing one prompt per item; a helper that prompts without accepting a forwarded `-Force`; any prompt with no bypass, which hangs unattended |
+| 8   | **Comment-based help**    | Missing help block entirely; a `#!` shebang or `#Requires` line directly above `<#` with no blank line between (silently voids the entire block, and `Get-Help` prints generated syntax rather than erroring: check this first on any cross-platform script); a script whose first construct is a `function` with fewer than two blank lines after `#>` (the block binds to the function and the script gets no help); a `#` comment between `#>` and `param` (absorbed into the help text); a `.PARAMETER` missing for any declared parameter, or naming one that no longer exists (silently dropped by `Get-Help`); no `.INPUTS` or `.OUTPUTS`, or an `.OUTPUTS` that disagrees with `[OutputType()]`; fewer than three `.EXAMPLE` blocks, or examples that do not cover the unattended invocation; no `.NOTES` for prerequisites, permissions, or exit codes; no `.LINK`; an authored `.SYNTAX` block (not a real keyword, silently ignored: SYNTAX is generated from the `param` block); a help keyword not at the start of its line |
 
 ---
 
@@ -67,6 +68,8 @@ Before judging, catalog what is present:
 - Every prompt: `ShouldContinue`, `PromptForChoice`, `Read-Host`. Note for each whether a `-Force` or `-Confirm:$false` path reaches past it
 - Whether `ConfirmImpact` is declared, and whether the `ShouldProcess` calls it governs sit inside a loop
 - How the script is invoked (crontab, CI YAML, scheduled task, by hand). A prompt is only a defect if something runs it unattended
+- Declared parameters, as a list, to check against the `.PARAMETER` blocks in both directions
+- Whether comment-based help is present, and which of the eight keywords it carries
 
 This inventory prevents false positives (e.g., flagging a Windows-only script for Linux path issues when the author declared Windows-only scope).
 
@@ -162,3 +165,5 @@ Flag as P1 any CI pipeline that pins `PSScriptAnalyzer` below 1.24.0 or that omi
 4. **Respect declared scope.** If the author declared `#Requires -Version 5.1` and Windows-only, do not flag Linux path issues as P0.
 5. **Suggest PSScriptAnalyzer.** When style findings are numerous, recommend running `Invoke-ScriptAnalyzer` as a complement -- it catches patterns faster than manual review.
 6. **Positive findings matter.** The "Patterns to Preserve" section is not optional. Noting what is done correctly prevents the report from reading as purely adversarial.
+7. **Check help against reality, both ways.** Compare the `.PARAMETER` blocks to the actual `param` block in each direction: a parameter with no help, and a help block naming a parameter that no longer exists. The second is harder to spot by eye, because `Get-Help` drops it silently rather than erroring. `(Get-Help ./script.ps1).parameters.parameter.name` lists what actually rendered.
+8. **Confirm the help block binds.** Reading the source is not enough: a block that failed to attach looks perfect in the file and is absent from `Get-Help`. Run `(Get-Help ./script.ps1).Synopsis`. If it comes back empty or as the bare filename and syntax, the block bound elsewhere. Flag it P1, because the script ships looking documented.
