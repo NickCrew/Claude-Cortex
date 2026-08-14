@@ -1,6 +1,6 @@
 ---
 name: agent-loops
-description: Complete operational workflow for implementer agents (Codex, Gemini, etc.) making code changes and writing tests. Drives all work through atomic commits, with each loop operating on the smallest complete, reviewable change. Defines the Code Change Loop, Test Writing Loop, Lint Gate, required text self-review, and deferred finding tracking process with circuit breakers, severity levels, and escalation rules. Requires `cortex git commit` for all commits. Includes bundled provider-aware review scripts that keep same-model shell-outs as the last resort, plus a fresh-context Codex fallback for code review and test audit. Use this skill when starting any implementation task.
+description: Complete operational workflow for implementer agents (Codex, Gemini, etc.) making code changes and writing tests. Drives all work through atomic commits, with each loop operating on the smallest complete, reviewable change. Defines the Code Change Loop, Test Writing Loop, Lint Gate, required text self-review, and deferred finding tracking process with circuit breakers, severity levels, and escalation rules. Includes an opt-in Fast-Track Mode that tightens the circuit breakers and drops the escalation pause for speed. Requires `cortex git commit` for all commits. Includes bundled provider-aware review scripts that keep same-model shell-outs as the last resort, plus a fresh-context Codex fallback for code review and test audit. Use this skill when starting any implementation task.
 keywords:
   - agent loops
   - agent workflow
@@ -13,6 +13,9 @@ keywords:
   - deferred findings
   - deferred fixes
   - DEFERRED.md
+  - fast-track mode
+  - fast-track review
+  - non-blocking circuit breaker
   - filing issues from review findings
   - implementation loop
   - implementer
@@ -696,6 +699,73 @@ The text gate runs before every commit produced by those loops.
 
 ---
 
+## Fast-Track Mode
+
+Fast-track is a tightened, non-blocking variant of the Loop 1 and Loop 2 circuit
+breakers, for when the user explicitly asks to fast-track a review, run without
+stopping for approval, or otherwise prioritize speed over exhaustiveness. It trades
+depth for speed on remediation cycles; everything the tightened breaker doesn't
+resolve is still recorded per Loop 4, never silently dropped.
+
+Trigger fast-track mode only on explicit request — phrasing like "fast-track this
+review," "run without stopping for approval," or "tighten the circuit breaker." Do
+not self-select it for a normal implementation task.
+
+### Parameters
+
+Parse `key=value` pairs from the request before doing anything else (e.g.
+`fast-track model=opus codeturns=3 pmax=2`). Unrecognized keys are an error — report
+them and stop rather than silently ignoring a typo. Any key omitted falls back to its
+default below. State the resolved value of every parameter (default or override) in
+one line before the first script invocation.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `model` | `sonnet` | Value for `CLAUDE_MODEL` on every `specialist-review.sh` and `diff-test-audit.sh` invocation. |
+| `firstpasseffort` | `xhigh` | Value for `CLAUDE_EFFORT` on turn 1 of each track (code review, test audit). |
+| `effort` | `medium` | Value for `CLAUDE_EFFORT` on every turn after the first, on both tracks — deliberately lighter than the skill's own `high` recommendation. |
+| `codeturns` | `2` | Max `specialist-review.sh` cycles before the code-review circuit breaker fires (default loop max is 3). |
+| `testturns` | `1` | Max `diff-test-audit.sh` cycles before the test-audit circuit breaker fires (default loop max is 3). |
+| `pmax` | `1` | Fix threshold — remediate findings at this severity or more severe. Lower is more severe, so the default fixes P0 and P1 and defers the rest. `pmax=0` fixes only P0; `pmax=2` also fixes P2. |
+
+### Repository overrides take precedence
+
+Before using the defaults above, check the current repository's task-management
+guidance for its own agent-loops model/effort policy — read `AGENTS.md` first if the
+current agent reads it natively (e.g. Codex), otherwise `CLAUDE.md`. A repo-level rule
+overrides `model` and `effort` only — it does not override `codeturns`, `testturns`,
+or `pmax`, which are fast-track-specific and have no repo-level equivalent. State
+which value you used (the default or the override) before the first script
+invocation.
+
+### What Changes From the Default Loops
+
+Fast-track keeps every step of Loop 1 and Loop 2 — `specialist-review` scoped to
+source, `diff-test-audit` scoped to diff, remediation, tracking — it only changes the
+turn budget and the breaker's failure behavior:
+
+1. **Tightened turn budget.** `codeturns` (default 2) replaces Loop 1's 3-cycle
+   circuit breaker; `testturns` (default 1) replaces Loop 2's 3-cycle circuit breaker.
+2. **Non-blocking breaker.** The moment a track spends its turn budget with
+   `pmax`-or-more-severe findings still open, stop that track immediately — do not
+   attempt another cycle, and do not escalate to the user or pause for authorization.
+   Move straight to the next track (code review to test audit) or to wrap-up.
+3. **Breaker-cut findings still get recorded.** Every finding left open when the
+   breaker fires gets a tracking entry per Loop 4, with `why` noted as "circuit
+   breaker — turn budget spent, not evaluated as unfixable" so a later session knows
+   it was deferred by budget, not judged unfixable.
+4. **Fix policy unchanged in kind, parametrized in threshold.** Remediate only
+   findings at `pmax` or more severe; do not fix, refactor, or touch anything less
+   severe even if cheap — record it instead.
+5. **Reporting.** One sentence per track: turns spent, findings fixed, findings
+   deferred (split by below-`pmax` vs breaker-cut), and the `DEFERRED.md` session
+   total, mirroring the Loop 4 turn-end reporting convention.
+
+Everything else in this skill — atomic commits, source-only review scope,
+diff-scoped audit, text gate, lint gate — applies unchanged in fast-track mode.
+
+---
+
 ## Loop 1: Code Change Loop
 
 ### Severity Levels
@@ -773,6 +843,9 @@ If P0/P1 findings remain after 3 cycles:
 3. Escalate to human reviewer with the summary and the latest review artifact.
 
 This prevents infinite loops when you keep introducing new issues while fixing old ones, or when a finding requires a design-level change you can't make in remediation scope.
+
+In **Fast-Track Mode**, `codeturns` replaces the 3-cycle limit and step 3 above does
+not apply — see Fast-Track Mode for the non-blocking breaker behavior.
 
 ### Code Review Checklist (Reviewer Criteria)
 
@@ -974,6 +1047,9 @@ If P0/P1 gaps remain after 3 cycles, escalate to human with a summary of what's 
 
 If Claude was unavailable for one or more audit cycles, include that fact in the
 summary so humans know the audit path used.
+
+In **Fast-Track Mode**, `testturns` replaces the 3-cycle limit and the escalation
+above does not apply — see Fast-Track Mode for the non-blocking breaker behavior.
 
 ---
 
