@@ -6,35 +6,84 @@ a unified subprocess runner, repo-root resolution, and common safety checks.
 
 from __future__ import annotations
 
+import os
+import signal
 import subprocess
 from pathlib import Path
-from typing import FrozenSet, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Mapping, Optional, Tuple
 
 _DEFAULT_PROTECTED_BRANCHES: FrozenSet[str] = frozenset({"main", "master"})
 
 
-def run_git(args: List[str], cwd: Optional[Path] = None) -> Tuple[int, str, str]:
+def run_git(
+    args: List[str],
+    cwd: Optional[Path] = None,
+    *,
+    env: Optional[Mapping[str, str]] = None,
+) -> Tuple[int, str, str]:
     """Run a git command and return ``(returncode, stdout, stderr)``.
 
     *cwd* defaults to :func:`Path.cwd` when ``None``.
+
+    *env* is an optional overlay merged onto the current process
+    environment.  When omitted, the subprocess inherits the process
+    environment unchanged (the historical default).
     """
     target = cwd or Path.cwd()
+    run_env: Optional[Dict[str, str]]
+    if env is None:
+        run_env = None
+    else:
+        run_env = os.environ.copy()
+        run_env.update(env)
     try:
-        result = subprocess.run(
+        popen_options: Dict[str, Any] = {}
+        if os.name == "nt":
+            popen_options["creationflags"] = int(
+                getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            )
+        else:
+            popen_options["start_new_session"] = True
+        process = subprocess.Popen(
             ["git", *args],
             cwd=str(target),
-            check=False,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
+            errors="surrogateescape",
+            env=run_env,
+            **popen_options,
         )
+        try:
+            stdout, stderr = process.communicate()
+        except BaseException:
+            if os.name == "nt":
+                subprocess.call(
+                    ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            else:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+            process.communicate()
+            raise
     except FileNotFoundError:
         return 127, "", "git not found"
     except OSError as exc:
         return 1, "", str(exc)
-    return result.returncode, result.stdout, result.stderr
+    return process.returncode, stdout, stderr
 
 
-def resolve_repo_root(cwd: Optional[Path] = None) -> Tuple[Optional[Path], Optional[str]]:
+def resolve_repo_root(
+    cwd: Optional[Path] = None,
+) -> Tuple[Optional[Path], Optional[str]]:
     """Resolve the git repository root.
 
     Returns ``(root_path, None)`` on success or ``(None, error_message)`` on failure.
@@ -81,9 +130,7 @@ def get_current_branch(cwd: Optional[Path] = None) -> Optional[str]:
 
 def get_tracking_remote(branch: str, cwd: Optional[Path] = None) -> Optional[str]:
     """Return the remote name for *branch*'s tracking configuration, or ``None``."""
-    code, out, _err = run_git(
-        ["config", "--get", f"branch.{branch}.remote"], cwd
-    )
+    code, out, _err = run_git(["config", "--get", f"branch.{branch}.remote"], cwd)
     if code != 0:
         return None
     remote = out.strip()

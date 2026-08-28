@@ -1,4 +1,5 @@
 """Unit tests for claude_ctx_py.git.run."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -20,26 +21,47 @@ _MOD = "claude_ctx_py.git.run"
 
 @pytest.mark.unit
 class TestRunGit:
-    @patch(f"{_MOD}.subprocess.run")
+    @patch(f"{_MOD}.subprocess.Popen")
     def test_success(self, mock_sub):
         mock_sub.return_value.returncode = 0
-        mock_sub.return_value.stdout = "ok\n"
-        mock_sub.return_value.stderr = ""
+        mock_sub.return_value.communicate.return_value = ("ok\n", "")
         code, out, err = run_git(["status"], Path("/repo"))
         assert code == 0
         assert out == "ok\n"
 
-    @patch(f"{_MOD}.subprocess.run", side_effect=FileNotFoundError)
+    @patch(f"{_MOD}.subprocess.Popen", side_effect=FileNotFoundError)
     def test_git_not_found(self, _):
         code, out, err = run_git(["status"], Path("/repo"))
         assert code == 127
         assert "not found" in err
 
-    @patch(f"{_MOD}.subprocess.run", side_effect=OSError("disk error"))
+    @patch(f"{_MOD}.subprocess.Popen", side_effect=OSError("disk error"))
     def test_os_error(self, _):
         code, out, err = run_git(["status"], Path("/repo"))
         assert code == 1
         assert "disk error" in err
+
+    @patch(f"{_MOD}.subprocess.Popen")
+    def test_default_omits_env(self, mock_sub):
+        mock_sub.return_value.returncode = 0
+        mock_sub.return_value.communicate.return_value = ("", "")
+        run_git(["status"], Path("/repo"))
+        assert mock_sub.call_args.kwargs.get("env") is None
+
+    @patch(f"{_MOD}.subprocess.Popen")
+    def test_explicit_env_is_merged_and_propagated(self, mock_sub):
+        mock_sub.return_value.returncode = 0
+        mock_sub.return_value.communicate.return_value = ("", "")
+        code, _out, _err = run_git(
+            ["status"],
+            Path("/repo"),
+            env={"GIT_INDEX_FILE": "/tmp/isolated-index", "CORTEX_TEST": "1"},
+        )
+        assert code == 0
+        passed_env = mock_sub.call_args.kwargs["env"]
+        assert passed_env["GIT_INDEX_FILE"] == "/tmp/isolated-index"
+        assert passed_env["CORTEX_TEST"] == "1"
+        assert "PATH" in passed_env
 
 
 @pytest.mark.unit

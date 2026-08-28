@@ -1,7 +1,7 @@
 """Safe git branch operations.
 
 ``switch`` refuses when the working tree is dirty.
-``create`` does not switch — agents stay on their current branch.
+``create`` does not switch - agents stay on their current branch.
 """
 
 from __future__ import annotations

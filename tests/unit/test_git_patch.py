@@ -1,6 +1,8 @@
-"""Unit tests for claude_ctx_py.git.patch."""
+"""Unit and real-Git tests for transactional patch commits."""
+
 from __future__ import annotations
 
+import stat
 import subprocess
 from pathlib import Path
 from unittest.mock import patch
@@ -8,201 +10,304 @@ from unittest.mock import patch
 import pytest
 
 from claude_ctx_py.git.patch import git_patch
+from claude_ctx_py.git.transaction import TransactionOutcome, TransactionResult
 
 _PATCH_MOD = "claude_ctx_py.git.patch"
-_COMMIT_MOD = "claude_ctx_py.git.commit"
+
+
+def _git(*args: str, cwd: Path, check: bool = True) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", *args],
+        cwd=str(cwd),
+        check=check,
+        capture_output=True,
+        text=True,
+    )
+
+
+def _init_repo(path: Path, *, enable_hooks: bool = False) -> Path:
+    _git("init", "-q", cwd=path)
+    _git("config", "user.email", "test@example.com", cwd=path)
+    _git("config", "user.name", "Test User", cwd=path)
+    _git("config", "commit.gpgsign", "false", cwd=path)
+    hooks = path / ".git" / "hooks"
+    if enable_hooks:
+        hooks.mkdir(parents=True, exist_ok=True)
+        _git("config", "core.hooksPath", str(hooks), cwd=path)
+    else:
+        disabled = path / ".git" / "no-hooks"
+        disabled.mkdir(parents=True, exist_ok=True)
+        _git("config", "core.hooksPath", str(disabled), cwd=path)
+    return path
+
+
+def _write_hook(repo: Path, name: str, body: str) -> None:
+    hook = repo / ".git" / "hooks" / name
+    hook.write_text(body)
+    hook.chmod(hook.stat().st_mode | stat.S_IEXEC)
+
+
+def _cached_diff(repo: Path) -> bytes:
+    return subprocess.run(
+        ["git", "diff", "--cached", "--binary"],
+        cwd=str(repo),
+        check=True,
+        capture_output=True,
+    ).stdout
+
+
+def _head(repo: Path) -> str:
+    result = _git("rev-parse", "--verify", "HEAD", cwd=repo, check=False)
+    return result.stdout.strip() if result.returncode == 0 else ""
+
+
+def _artifacts(repo: Path) -> list[Path]:
+    artifacts = sorted((repo / ".git").glob("*cortex*"))
+    index_lock = repo / ".git" / "index.lock"
+    if index_lock.exists():
+        artifacts.append(index_lock)
+    return artifacts
+
+
+def _top_hunk() -> str:
+    return (
+        "diff --git a/f.txt b/f.txt\n"
+        "--- a/f.txt\n"
+        "+++ b/f.txt\n"
+        "@@ -1,3 +1,3 @@\n"
+        "-line1\n"
+        "+LINE1-changed\n"
+        " line2\n"
+        " line3\n"
+    )
 
 
 @pytest.mark.unit
 class TestGitPatch:
-    @patch(f"{_COMMIT_MOD}.run_git")
-    @patch(f"{_PATCH_MOD}.run_git")
-    @patch(f"{_PATCH_MOD}.resolve_repo_root", return_value=(Path("/repo"), None))
-    def test_success(self, _root, mock_patch_run, mock_commit_run, tmp_path):
-        f = tmp_path / "file.py"
-        f.write_text("x")
-        # patch.py's run_git: apply, diff --cached --name-only, diff --staged --quiet
-        mock_patch_run.side_effect = [
-            (0, "", ""),                # apply --cached
-            (0, str(f) + "\n", ""),     # diff --cached --name-only
-            (1, "", ""),                # diff --staged --quiet (1 = has changes)
-        ]
-        # commit.py's run_git: restore --staged, then commit
-        mock_commit_run.side_effect = [
-            (0, "", ""),                # restore --staged (via _unstage_all)
-            (0, "", ""),                # git commit
-        ]
-        code, msg = git_patch("fix: bug", [str(f)], "diff content", cwd=tmp_path)
+    @patch(f"{_PATCH_MOD}.commit_patch")
+    @patch(f"{_PATCH_MOD}.resolve_repo_root")
+    def test_success(self, mock_root, mock_commit, tmp_path: Path) -> None:
+        target = tmp_path / "file.py"
+        target.write_text("x")
+        mock_root.return_value = (tmp_path, None)
+        captured: dict[str, str] = {}
+
+        def _commit(*args, **kwargs):
+            del kwargs
+            captured["diff"] = args[2].read_text()
+            return TransactionResult(
+                outcome=TransactionOutcome.COMMITTED,
+                exit_code=0,
+                message='Committed "fix: bug" with 1 file(s)',
+            )
+
+        mock_commit.side_effect = _commit
+
+        code, msg = git_patch("fix: bug", ["file.py"], "diff content", cwd=tmp_path)
+
         assert code == 0
         assert "Committed" in msg
+        assert captured["diff"] == "diff content\n"
 
-    @patch(f"{_PATCH_MOD}.resolve_repo_root", return_value=(Path("/repo"), None))
-    def test_empty_diff(self, _root, tmp_path):
-        f = tmp_path / "file.py"
-        f.write_text("x")
-        code, msg = git_patch("fix: bug", [str(f)], "", cwd=tmp_path)
+    @patch(f"{_PATCH_MOD}.resolve_repo_root")
+    def test_empty_diff(self, mock_root, tmp_path: Path) -> None:
+        target = tmp_path / "file.py"
+        target.write_text("x")
+        mock_root.return_value = (tmp_path, None)
+        code, msg = git_patch("fix: bug", ["file.py"], "", cwd=tmp_path)
         assert code == 1
         assert "empty" in msg.lower()
 
-    @patch(f"{_COMMIT_MOD}.run_git")
-    @patch(f"{_PATCH_MOD}.run_git")
-    @patch(f"{_PATCH_MOD}.resolve_repo_root", return_value=(Path("/repo"), None))
-    def test_apply_fails(self, _root, mock_patch_run, mock_commit_run, tmp_path):
-        f = tmp_path / "file.py"
-        f.write_text("x")
-        mock_commit_run.side_effect = [
-            (0, "", ""),                # restore --staged
-        ]
-        mock_patch_run.side_effect = [
-            (1, "", "patch does not apply"),  # apply fails
-        ]
-        code, msg = git_patch("fix: bug", [str(f)], "bad diff", cwd=tmp_path)
-        assert code == 1
-        assert "apply" in msg.lower()
-
-    @patch(f"{_COMMIT_MOD}.run_git")
-    @patch(f"{_PATCH_MOD}.run_git")
-    @patch(f"{_PATCH_MOD}.resolve_repo_root", return_value=(Path("/repo"), None))
-    def test_unexpected_file_staged(self, _root, mock_patch_run, mock_commit_run, tmp_path):
-        f = tmp_path / "file.py"
-        f.write_text("x")
-        mock_commit_run.side_effect = [
-            (0, "", ""),                      # restore --staged
-        ]
-        mock_patch_run.side_effect = [
-            (0, "", ""),                      # apply --cached
-            (0, str(f) + "\nother.py\n", ""),  # staged includes unexpected file
-        ]
-        code, msg = git_patch("fix: bug", [str(f)], "diff", cwd=tmp_path)
-        assert code == 1
-        assert "unexpected" in msg.lower()
-
-    @patch(f"{_COMMIT_MOD}.run_git")
-    @patch(f"{_PATCH_MOD}.run_git")
-    @patch(f"{_PATCH_MOD}.resolve_repo_root", return_value=(Path("/repo"), None))
-    def test_no_staged_after_apply(self, _root, mock_patch_run, mock_commit_run, tmp_path):
-        f = tmp_path / "file.py"
-        f.write_text("x")
-        mock_commit_run.side_effect = [
-            (0, "", ""),   # restore --staged
-        ]
-        mock_patch_run.side_effect = [
-            (0, "", ""),   # apply --cached
-            (0, "", ""),   # diff --cached --name-only (empty)
-        ]
-        code, msg = git_patch("fix: bug", [str(f)], "diff", cwd=tmp_path)
-        assert code == 1
-        assert "no staged" in msg.lower()
-
-    @patch(f"{_PATCH_MOD}.resolve_repo_root", return_value=(None, "Not a git repository"))
-    def test_not_in_repo(self, _root):
-        code, msg = git_patch("fix: bug", ["f.py"], "diff")
-        assert code == 1
-
-    @patch(f"{_COMMIT_MOD}.run_git")
-    @patch(f"{_PATCH_MOD}.run_git")
-    @patch(f"{_PATCH_MOD}.resolve_repo_root", return_value=(Path("/repo"), None))
-    def test_commit_invocation_has_no_pathspec(
-        self, _root, mock_patch_run, mock_commit_run, tmp_path
-    ):
-        """``git commit`` must not receive pathspec args from ``git_patch``.
-
-        Pathspec on commit triggers ``--only`` mode, which re-stages
-        working-tree content and silently destroys the hunks staged by
-        ``git apply --cached``. Asserting argv shape here freezes the
-        contract so a future refactor can't reintroduce the bug.
-        """
-        f = tmp_path / "file.py"
-        f.write_text("x")
-        mock_patch_run.side_effect = [
-            (0, "", ""),                # apply --cached
-            (0, str(f) + "\n", ""),     # diff --cached --name-only
-            (1, "", ""),                # diff --staged --quiet
-        ]
-        mock_commit_run.side_effect = [
-            (0, "", ""),                # restore --staged
-            (0, "", ""),                # git commit
-        ]
-        code, _msg = git_patch("fix: bug", [str(f)], "diff content", cwd=tmp_path)
-        assert code == 0
-        # The commit call is the second invocation on commit.py's run_git
-        # (the first is ``restore --staged`` from _unstage_all).
-        commit_call = mock_commit_run.call_args_list[1]
-        argv = commit_call.args[0]
-        assert argv[:3] == ["commit", "-m", "fix: bug"]
-        assert "--" not in argv, (
-            f"git_patch must not pass pathspec to git commit; "
-            f"got argv={argv}"
+    @patch(f"{_PATCH_MOD}.commit_patch")
+    @patch(f"{_PATCH_MOD}.resolve_repo_root")
+    def test_recovery_required_is_forwarded(
+        self, mock_root, mock_commit, tmp_path: Path
+    ) -> None:
+        target = tmp_path / "file.py"
+        target.write_text("x")
+        mock_root.return_value = (tmp_path, None)
+        mock_commit.return_value = TransactionResult(
+            outcome=TransactionOutcome.RECOVERY_REQUIRED,
+            exit_code=2,
+            message="Recovery index: /repo/.git/index.cortex-recovery",
         )
-        assert str(f) not in argv
+        code, msg = git_patch("fix: bug", ["file.py"], "diff", cwd=tmp_path)
+        assert code == 2
+        assert "Recovery index" in msg
+
+    @patch(
+        f"{_PATCH_MOD}.resolve_repo_root",
+        return_value=(None, "Not a git repository"),
+    )
+    def test_not_in_repo(self, _mock_root) -> None:
+        code, _msg = git_patch("fix: bug", ["f.py"], "diff")
+        assert code == 1
 
 
 @pytest.mark.integration
 class TestGitPatchIntegration:
-    """Real-git integration tests for ``git_patch``.
+    def _base_repo(self, tmp_path: Path, *, hooks: bool = False) -> Path:
+        repo = _init_repo(tmp_path, enable_hooks=hooks)
+        (repo / "f.txt").write_text("line1\nline2\nline3\nline4\nline5\n")
+        (repo / "unrelated.txt").write_text("base\n")
+        _git("add", "--", "f.txt", "unrelated.txt", cwd=repo)
+        _git("commit", "-qm", "init", cwd=repo)
+        return repo
 
-    Mocked unit tests can pass even when the commit argv silently destroys
-    the staged index (the original bug). These tests run real ``git``
-    against a ``tmp_path`` repo to verify what actually lands.
-    """
+    def test_partial_diff_commits_only_named_hunks(self, tmp_path: Path) -> None:
+        repo = self._base_repo(tmp_path)
+        target = repo / "f.txt"
+        target.write_text("LINE1-changed\nline2\nline3\nline4\nLINE5-changed\n")
 
-    @staticmethod
-    def _git(*args: str, cwd: Path) -> str:
-        return subprocess.run(
-            ["git", *args],
-            cwd=str(cwd),
+        code, msg = git_patch("fix: line1", ["f.txt"], _top_hunk(), cwd=repo)
+
+        assert code == 0, msg
+        committed = _git("show", "HEAD:f.txt", cwd=repo).stdout
+        assert committed == "LINE1-changed\nline2\nline3\nline4\nline5\n"
+        assert "+LINE5-changed" in _git("diff", "--", "f.txt", cwd=repo).stdout
+        assert _artifacts(repo) == []
+
+    def test_preserves_unrelated_staging_exactly(self, tmp_path: Path) -> None:
+        repo = self._base_repo(tmp_path)
+        (repo / "f.txt").write_text(
+            "LINE1-changed\nline2\nline3\nline4\nLINE5-changed\n"
+        )
+        unrelated = repo / "unrelated.txt"
+        unrelated.write_text("staged\n")
+        _git("add", "--", "unrelated.txt", cwd=repo)
+        unrelated.write_text("worktree\n")
+        before = _cached_diff(repo)
+
+        code, msg = git_patch("fix: line1", ["f.txt"], _top_hunk(), cwd=repo)
+
+        assert code == 0, msg
+        assert _cached_diff(repo) == before
+        assert unrelated.read_text() == "worktree\n"
+        assert _artifacts(repo) == []
+
+    def test_rejects_staged_overlap_without_mutation(self, tmp_path: Path) -> None:
+        repo = self._base_repo(tmp_path)
+        target = repo / "f.txt"
+        target.write_text("LINE1-changed\nline2\nline3\nline4\nline5\n")
+        _git("add", "--", "f.txt", cwd=repo)
+        head_before = _head(repo)
+        staged_before = _cached_diff(repo)
+
+        code, msg = git_patch("fix: line1", ["f.txt"], _top_hunk(), cwd=repo)
+
+        assert code == 1
+        assert "already contain staged changes" in msg
+        assert _head(repo) == head_before
+        assert _cached_diff(repo) == staged_before
+        assert _artifacts(repo) == []
+
+    def test_apply_failure_rolls_back(self, tmp_path: Path) -> None:
+        repo = self._base_repo(tmp_path)
+        head_before = _head(repo)
+        staged_before = _cached_diff(repo)
+
+        code, msg = git_patch("fix: bad", ["f.txt"], "not a patch", cwd=repo)
+
+        assert code == 1
+        assert "Failed to apply" in msg
+        assert _head(repo) == head_before
+        assert _cached_diff(repo) == staged_before
+        assert _artifacts(repo) == []
+
+    def test_failed_hook_rolls_back(self, tmp_path: Path) -> None:
+        repo = self._base_repo(tmp_path, hooks=True)
+        (repo / "f.txt").write_text(
+            "LINE1-changed\nline2\nline3\nline4\nLINE5-changed\n"
+        )
+        head_before = _head(repo)
+        staged_before = _cached_diff(repo)
+        _write_hook(repo, "pre-commit", "#!/bin/sh\necho hook failed >&2\nexit 1\n")
+
+        code, msg = git_patch("fix: line1", ["f.txt"], _top_hunk(), cwd=repo)
+
+        assert code == 1
+        assert "hook failed" in msg
+        assert _head(repo) == head_before
+        assert _cached_diff(repo) == staged_before
+        assert _artifacts(repo) == []
+
+    def test_hook_cannot_add_unexpected_path(self, tmp_path: Path) -> None:
+        repo = self._base_repo(tmp_path, hooks=True)
+        (repo / "f.txt").write_text(
+            "LINE1-changed\nline2\nline3\nline4\nLINE5-changed\n"
+        )
+        (repo / "unrelated.txt").write_text("hook change\n")
+        head_before = _head(repo)
+        staged_before = _cached_diff(repo)
+        _write_hook(repo, "pre-commit", "#!/bin/sh\ngit add -- unrelated.txt\n")
+
+        code, msg = git_patch("fix: line1", ["f.txt"], _top_hunk(), cwd=repo)
+
+        assert code == 1
+        assert "pre-commit hook changed" in msg
+        assert _head(repo) == head_before
+        assert _cached_diff(repo) == staged_before
+        assert _artifacts(repo) == []
+
+    def test_deleted_path_patch(self, tmp_path: Path) -> None:
+        repo = self._base_repo(tmp_path)
+        target = repo / "f.txt"
+        target.unlink()
+        diff = _git("diff", "--binary", "--", "f.txt", cwd=repo).stdout
+
+        code, msg = git_patch("fix: delete", ["f.txt"], diff, cwd=repo)
+
+        assert code == 0, msg
+        missing = _git("cat-file", "-e", "HEAD:f.txt", cwd=repo, check=False)
+        assert missing.returncode != 0
+        assert _artifacts(repo) == []
+
+    def test_binary_patch(self, tmp_path: Path) -> None:
+        repo = self._base_repo(tmp_path)
+        binary = repo / "blob.bin"
+        binary.write_bytes(b"\x00base\xff")
+        _git("add", "--", "blob.bin", cwd=repo)
+        _git("commit", "-qm", "add binary", cwd=repo)
+        binary.write_bytes(b"\x00changed\xfe")
+        diff = _git("diff", "--binary", "--", "blob.bin", cwd=repo).stdout
+
+        code, msg = git_patch("fix: binary", ["blob.bin"], diff, cwd=repo)
+
+        assert code == 0, msg
+        committed = subprocess.run(
+            ["git", "show", "HEAD:blob.bin"],
+            cwd=repo,
             check=True,
             capture_output=True,
-            text=True,
         ).stdout
+        assert committed == b"\x00changed\xfe"
+        assert _artifacts(repo) == []
 
-    def test_partial_diff_commits_only_named_hunks(self, tmp_path):
-        """Hand-crafted diff with one hunk must commit only that hunk.
-
-        Reproduces the original bug: working tree has two unrelated hunks
-        (top + bottom), patch input contains only the top hunk. After
-        ``git_patch``, HEAD must contain only the top hunk; the bottom
-        hunk must remain in the working tree, unstaged.
-        """
-        repo = tmp_path
-        self._git("init", "-q", cwd=repo)
-        self._git("config", "user.email", "t@t", cwd=repo)
-        self._git("config", "user.name", "t", cwd=repo)
-
-        f = repo / "f.txt"
-        f.write_text("line1\nline2\nline3\nline4\nline5\n")
-        self._git("add", "f.txt", cwd=repo)
-        self._git("commit", "-qm", "init", cwd=repo)
-
-        # Working tree gets two unrelated hunks.
-        f.write_text("LINE1-changed\nline2\nline3\nline4\nLINE5-changed\n")
-
-        # Hand-crafted patch containing ONLY the top hunk.
-        top_hunk_only = (
-            "diff --git a/f.txt b/f.txt\n"
-            "--- a/f.txt\n"
-            "+++ b/f.txt\n"
-            "@@ -1,3 +1,3 @@\n"
-            "-line1\n"
-            "+LINE1-changed\n"
-            " line2\n"
-            " line3\n"
-        )
+    def test_rename_patch(self, tmp_path: Path) -> None:
+        repo = self._base_repo(tmp_path)
+        source = repo / "f.txt"
+        destination = repo / "renamed.txt"
+        source.rename(destination)
+        deletion = _git("diff", "--binary", "--", "f.txt", cwd=repo).stdout
+        addition = _git(
+            "diff",
+            "--binary",
+            "--no-index",
+            "--",
+            "/dev/null",
+            "renamed.txt",
+            cwd=repo,
+            check=False,
+        ).stdout
+        diff = deletion + addition
 
         code, msg = git_patch(
-            "fix: rename line1", ["f.txt"], top_hunk_only, cwd=repo
+            "refactor: rename", ["f.txt", "renamed.txt"], diff, cwd=repo
         )
+
         assert code == 0, msg
-
-        # HEAD must contain LINE1 change but NOT LINE5 change.
-        committed_diff = self._git("show", "HEAD", "--", "f.txt", cwd=repo)
-        assert "+LINE1-changed" in committed_diff
-        assert "+LINE5-changed" not in committed_diff, (
-            "Bug regression: git_patch committed a hunk that was not in the "
-            "patch input — pathspec on git commit triggered --only mode and "
-            "re-staged working-tree content."
-        )
-
-        # The unrelated hunk must still be in the working tree, unstaged.
-        worktree_diff = self._git("diff", "--", "f.txt", cwd=repo)
-        assert "+LINE5-changed" in worktree_diff
+        changed = _git(
+            "diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD", cwd=repo
+        ).stdout.splitlines()
+        assert set(changed) == {"f.txt", "renamed.txt"}
+        assert _artifacts(repo) == []

@@ -1,7 +1,7 @@
 """Commit message validation and atomicity detection.
 
 All functions return lists of warning strings.  An empty list means
-no issues detected.  These are **advisory only** — they never block.
+no issues detected.  These are **advisory only** - they never block.
 """
 
 from __future__ import annotations
@@ -107,7 +107,7 @@ def check_atomicity(msg: str, files: List[str]) -> List[str]:
     multi_match = _MULTI_CHANGE_RE.search(body_after_type)
     if multi_match:
         warnings.append(
-            f"Message contains '{multi_match.group()}' — consider splitting into separate commits"
+            f"Message contains '{multi_match.group()}' - consider splitting into separate commits"
         )
 
     # --- File count vs type threshold ---
