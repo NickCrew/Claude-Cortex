@@ -192,7 +192,7 @@ Use the **CLI** when you want:
 
 - repeatable commands you can paste into notes or scripts
 - tighter task-specific workflows such as `cortex skills`, `cortex export`, or
-  `cortex git`
+  `cortex-git`
 - automation or stdout-friendly output
 
 The best mental model is:

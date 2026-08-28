@@ -1,9 +1,9 @@
-# Cortex — Full Reference for LLMs
+# Cortex - Full Reference for LLMs
 
 > Multi-model development orchestration for Claude Code, Codex, and Gemini.
 > This file is the complete machine-readable reference. The short summary is at `/llms.txt`.
 
-Cortex is a context orchestration framework that coordinates AI coding agents across model providers, shipped as a Python CLI plus Textual TUI. It bundles curated agents, skills, rules, hooks, and MCP server definitions for Claude Code, and enforces quality gates — independent code review, test-coverage audits, lint checks — so that no agent grades its own homework.
+Cortex is a context orchestration framework that coordinates AI coding agents across model providers, shipped as a Python CLI plus Textual TUI. It bundles curated agents, skills, rules, hooks, and MCP server definitions for Claude Code, and enforces quality gates - independent code review, test-coverage audits, lint checks - so that no agent grades its own homework.
 
 Cortex is published as `claude-cortex` on PyPI. The CLI binary is `cortex`. The Python package is `claude_ctx_py`.
 
@@ -34,7 +34,7 @@ Cortex is published as `claude-cortex` on PyPI. The CLI binary is `cortex`. The 
 Cortex is a development orchestration framework for AI coding workflows. It does three things:
 
 1. **Bundles a curated stack** of agents, skills, rules, and hooks for Claude Code, installable via Homebrew or pip.
-2. **Enforces quality gates** — reviews, test audits, lint checks — that produce structured artifacts with severity ratings.
+2. **Enforces quality gates** - reviews, test audits, lint checks - that produce structured artifacts with severity ratings.
 3. **Provides a CLI and TUI** for managing those assets, surfacing recommendations, and orchestrating multi-model workflows.
 
 ### Core principle: no self-review
@@ -143,11 +143,11 @@ Use `cortex install link --dry-run` to preview, `--force` to replace existing di
 
 Defined in `pyproject.toml`:
 
-- `ai` — `fastembed`, `numpy` (for semantic similarity matching)
-- `llm` — `anthropic` (for LLM-powered recommendations)
-- `dashboard` — `fastapi`, `uvicorn` (for the optional web dashboard)
-- `dev` — pytest, mypy, black, build tools
-- `all` — every optional dep
+- `ai` - `fastembed`, `numpy` (for semantic similarity matching)
+- `llm` - `anthropic` (for LLM-powered recommendations)
+- `dashboard` - `fastapi`, `uvicorn` (for the optional web dashboard)
+- `dev` - pytest, mypy, black, build tools
+- `all` - every optional dep
 
 Install with extras: `pipx install 'claude-cortex[ai]'`.
 
@@ -163,8 +163,8 @@ Install with extras: `pipx install 'claude-cortex[ai]'`.
 
 Cortex resolves two different roots:
 
-1. **Asset root** (`CORTEX_ROOT`, default `~/.cortex`) — bundled assets and watch defaults.
-2. **Claude directory** (selected by `--scope` / `CORTEX_SCOPE`) — user or project state under `.claude/`.
+1. **Asset root** (`CORTEX_ROOT`, default `~/.cortex`) - bundled assets and watch defaults.
+2. **Claude directory** (selected by `--scope` / `CORTEX_SCOPE`) - user or project state under `.claude/`.
 
 The `--scope` flag accepts:
 
@@ -180,7 +180,7 @@ Resolution chain when launching Cortex:
 2. `CLAUDE_PLUGIN_ROOT` (set by Claude Code for plugin commands)
 3. `CORTEX_ROOT` (default: `~/.cortex`)
 
-Active assets are tracked in `.active-*` state files (`.active-agents`, `.active-rules`, etc.) in the resolved Claude directory — not in CLAUDE.md comments.
+Active assets are tracked in `.active-*` state files (`.active-agents`, `.active-rules`, etc.) in the resolved Claude directory - not in CLAUDE.md comments.
 
 ---
 
@@ -266,7 +266,7 @@ cortex skills agents <name>              Alias for deps
 cortex skills compose <name>             Show dependency tree
 cortex skills versions <name>            Show version information
 cortex skills analytics                  Show effectiveness analytics
-cortex skills report                     Generate comprehensive analytics report
+cortex skills report                     Generate the full analytics report
 cortex skills trending                   Show trending skills over time
 cortex skills recommend                  Get AI-powered recommendations
 cortex skills feedback <name> {helpful|not-helpful} [--comment TEXT]
@@ -298,22 +298,25 @@ cortex mcp diagnose                      Diagnose all server issues
 cortex mcp snippet <name>                Generate config snippet
 ```
 
-### `cortex git`
+### `cortex-git`
 
 Safe wrappers around git that enforce atomic commits, conventional-commit shape, and other project conventions.
 
 ```
-cortex git commit <message> <files>...   Stage files and commit atomically
-cortex git patch <message> <files>...    Apply diff hunks to the index and commit
-cortex git push                          Push with safety checks
-cortex git stash {push,pop,...}          Safe stash operations
-cortex git branch {create,switch,...}    Safe branch operations
-cortex git worktree {add,list,remove,...} Worktree management
+cortex-git status --json                 Inspect transaction and recovery state
+cortex-git commit <message> <files>...   Commit complete named files
+cortex-git patch <message> <files>...    Commit allowlisted diff hunks
+cortex-git push                          Push with safety checks
+cortex-git stash {push,pop,...}          Safe stash operations
+cortex-git branch {create,switch,...}    Safe branch operations
+cortex-git worktree {add,list,remove,...} Worktree management
+cortex-git lock {status,break,recover}    Inspect and recover Cortex transactions
 ```
 
-`cortex git commit --force` removes stale `.git/index.lock` files and retries.
+Commit and patch preserve unrelated staging, run normal Git hooks, and never
+remove Git's `.git/index.lock`. `cortex git` is a temporary compatibility command.
 
-`cortex git commit` warns when the message contains "and" — heuristic for non-atomic commits, sometimes a false positive when the message accurately describes one logical change.
+`cortex-git commit` warns when the message contains "and" - heuristic for non-atomic commits, sometimes a false positive when the message accurately describes one logical change.
 
 ### `cortex tmux`
 
@@ -509,10 +512,10 @@ This is the low-latency, deterministic path. Configuration lives in `skills/skil
 
 `cortex skills recommend` and watch mode use a richer recommender that combines:
 
-1. **File-pattern rules** — defined in `recommendation-rules.json`, mapping file patterns to recommended skills with confidence scores.
-2. **Learned history** — successful past sessions, persisted in `~/.claude/data/skill-recommendations.db`.
-3. **Optional semantic similarity** — uses FastEmbed embeddings (requires `fastembed` package).
-4. **Agent-to-skill mappings** — when active agents are present in the session.
+1. **File-pattern rules** - defined in `recommendation-rules.json`, mapping file patterns to recommended skills with confidence scores.
+2. **Learned history** - successful past sessions, persisted in `~/.claude/data/skill-recommendations.db`.
+3. **Optional semantic similarity** - uses FastEmbed embeddings (requires `fastembed` package).
+4. **Agent-to-skill mappings** - when active agents are present in the session.
 
 If suggestions go quiet, the most common cause is `fastembed` not being installed in the active Python env. The semantic strategy silently returns nothing in that case; rule-based suggestions still work but feel thinner. Install with `pip install fastembed`.
 
@@ -670,13 +673,13 @@ The audit treats false confidence as a real failure mode.
 
 ### Deeper reference
 
-The full operator contract — exact reviewer/auditor fallback rules, script invocations, review and audit artifact shapes, circuit-breaker behavior — lives in `skills/agent-loops/SKILL.md`. The site guide at `site/guides/agent-loops.md` is intentionally high-level.
+The full operator contract - exact reviewer/auditor fallback rules, script invocations, review and audit artifact shapes, circuit-breaker behavior - lives in `skills/agent-loops/SKILL.md`. The site guide at `site/guides/agent-loops.md` is intentionally high-level.
 
 ---
 
 ## 8. Hooks
 
-Hooks run automatically on Claude Code lifecycle events. In current Cortex, hooks are CLI subcommands under `cortex hooks <name>` — registering a hook adds an entry to `~/.claude/settings.json` that invokes the cortex subcommand. The on-disk Python/shell scripts under `hooks/` in older installs are deprecated; if `~/.claude/settings.json` still references them by path, replace those entries with `cortex hooks <name>`.
+Hooks run automatically on Claude Code lifecycle events. In current Cortex, hooks are CLI subcommands under `cortex hooks <name>` - registering a hook adds an entry to `~/.claude/settings.json` that invokes the cortex subcommand. The on-disk Python/shell scripts under `hooks/` in older installs are deprecated; if `~/.claude/settings.json` still references them by path, replace those entries with `cortex hooks <name>`.
 
 ### Bundled hooks
 
@@ -930,7 +933,7 @@ cortex export context [options]          # export to markdown
 cortex export agents [options]           # export agent definitions
 ```
 
-Use `cortex skills context` to write `.claude/skill-context.md` with the top recommended skills for the current task — useful for handing context to a subagent or external LLM.
+Use `cortex skills context` to write `.claude/skill-context.md` with the top recommended skills for the current task - useful for handing context to a subagent or external LLM.
 
 ---
 
@@ -944,10 +947,10 @@ The TUI is a Textual application. Views are accessed by number key or by `--view
 
 Numbered views (incomplete; press `?` in-app for the full table):
 
-- `0` AI Assistant — agent recommendations and deactivation suggestions
-- `4` Skills — browse, rate, and inspect skills
+- `0` AI Assistant - agent recommendations and deactivation suggestions
+- `4` Skills - browse, rate, and inspect skills
 - `5` Skills (alternate)
-- `7` Hooks — install/uninstall hook scripts
+- `7` Hooks - install/uninstall hook scripts
 
 Common keybindings:
 
@@ -980,11 +983,11 @@ Affects both the skill auto-suggester hook and `cortex suggest`.
 
 Cortex's hooks are `cortex hooks <name>` subcommands registered in `~/.claude/settings.json`. If hooks aren't firing, check:
 
-1. The hook is registered in `~/.claude/settings.json` — use `cortex tui` → press `7` to verify, or run `cortex hooks install <name>`.
-2. `cortex hooks <name> --help` runs cleanly from a shell — confirms the CLI is on `$PATH`.
+1. The hook is registered in `~/.claude/settings.json` - use `cortex tui` → press `7` to verify, or run `cortex hooks install <name>`.
+2. `cortex hooks <name> --help` runs cleanly from a shell - confirms the CLI is on `$PATH`.
 3. `~/.claude/logs/hooks.log` has recent entries. An empty log usually means the hook is not registered.
 
-If you're upgrading from an older Cortex install and `~/.claude/settings.json` still references script paths like `python3 ~/.claude/hooks/skill_auto_suggester.py`, replace those entries with `cortex hooks skill-suggest` (or the corresponding subcommand) — the on-disk scripts are deprecated.
+If you're upgrading from an older Cortex install and `~/.claude/settings.json` still references script paths like `python3 ~/.claude/hooks/skill_auto_suggester.py`, replace those entries with `cortex hooks skill-suggest` (or the corresponding subcommand) - the on-disk scripts are deprecated.
 
 ### Wrong scope
 
@@ -1007,19 +1010,21 @@ brew uninstall cortex          # if Homebrew copy isn't wanted
 pipx uninstall claude-cortex   # if pipx copy isn't wanted
 ```
 
-### `cortex git commit` warns about "and"
+### `cortex-git commit` warns about "and"
 
 The warning is a heuristic for non-atomic commits. Sometimes it's a false positive (e.g., a docs change that adds a file plus credits the source). The commit still goes through. If the message accurately describes one logical change, the warning can be ignored.
 
 ### Stale lock file
 
-If `cortex git commit` fails on `.git/index.lock`:
+If a transaction reports a Cortex lock or `recovery_required`:
 
 ```
-cortex git commit --force "<message>" <files>...
+cortex-git lock status --json
+cortex-git lock recover --confirm
 ```
 
-This removes stale lock files and retries.
+Use `cortex-git lock break --confirm` only for a confirmed stale Cortex lock
+when no recovery journal is present. Cortex never removes Git's `index.lock`.
 
 ### Watch daemon issues
 
@@ -1036,27 +1041,27 @@ Override the log path with `CORTEX_WATCH_LOG_PATH` or `--log PATH`.
 
 ## 14. Glossary
 
-- **Activation** — making an agent or rule active for the current scope. Skills are *not* activated; they are suggested.
-- **Agent** — a specialized subagent persona with system prompt and tool list. Activated via `cortex agent activate`.
-- **Asset** — collective term for agents, skills, rules, hooks, and MCP definitions Cortex bundles.
-- **Asset root** — `CORTEX_ROOT`, where bundled assets live (default `~/.cortex`).
-- **Atomic commit** — one logical change per commit. Reverting it reverses a coherent unit. Enforced by `agent-loops` and `cortex git commit`.
-- **Auto-activation** — applies to *agents only*. Watch mode and `cortex suggest --activate` can auto-activate high-confidence agent recommendations. Skills are never auto-activated.
-- **Circuit breaker** — the cycle limit on each loop in `agent-loops`. Three for review and audit, two for lint. Triggers escalation rather than infinite remediation.
-- **Claude directory** — the resolved `.claude/` directory (`~/.claude` or a project-local `.claude/`).
-- **Confidence score** — float 0.0–1.0 attached to a recommendation. The default activation threshold is 0.7.
-- **Hook** — a `cortex hooks <name>` subcommand that runs on a Claude Code lifecycle event (UserPromptSubmit, PostToolUse, etc.). Registered in `~/.claude/settings.json`. On-disk hook scripts under `hooks/` in older installs are deprecated.
-- **MCP** — Model Context Protocol; servers provide tools and resources to Claude Code.
-- **P0/P1/P2/P3** — review severities used by `agent-loops`. P0/P1 block loop exit; P2/P3 are filed as backlog issues.
-- **Progressive disclosure** — the skill loading model: only `SKILL.md` loads by default; `references/` files load on demand.
-- **Recommendation feedback** — `cortex skills feedback`. Trains the recommender on whether a suggested skill helped.
-- **Rating** — `cortex skills rate`. Long-term skill quality signal, broader than recommendation feedback.
-- **Rule** — a behavioral guardrail or coding convention activated session-wide.
-- **Scope** — the `.claude/` directory in use: `project` (nearest), `global` (`~/.claude/`), or `auto`.
-- **Skill** — a reusable knowledge module with optional reference files. Suggested, not activated.
-- **Slash command** — an alias generated from a skill by `cortex install link`. Format: `/<namespace>:<skill-name>`.
-- **Statusline** — the one-line status string Cortex renders for Claude Code's statusline integration.
-- **Watch mode** — `cortex suggest --watch`; monitors git-backed changes and continuously provides recommendations.
+- **Activation** - making an agent or rule active for the current scope. Skills are *not* activated; they are suggested.
+- **Agent** - a specialized subagent persona with system prompt and tool list. Activated via `cortex agent activate`.
+- **Asset** - collective term for agents, skills, rules, hooks, and MCP definitions Cortex bundles.
+- **Asset root** - `CORTEX_ROOT`, where bundled assets live (default `~/.cortex`).
+- **Atomic commit** - one logical change per commit. Reverting it reverses a coherent unit. Enforced by `agent-loops` and `cortex-git commit`.
+- **Auto-activation** - applies to *agents only*. Watch mode and `cortex suggest --activate` can auto-activate high-confidence agent recommendations. Skills are never auto-activated.
+- **Circuit breaker** - the cycle limit on each loop in `agent-loops`. Three for review and audit, two for lint. Triggers escalation rather than infinite remediation.
+- **Claude directory** - the resolved `.claude/` directory (`~/.claude` or a project-local `.claude/`).
+- **Confidence score** - float 0.0–1.0 attached to a recommendation. The default activation threshold is 0.7.
+- **Hook** - a `cortex hooks <name>` subcommand that runs on a Claude Code lifecycle event (UserPromptSubmit, PostToolUse, etc.). Registered in `~/.claude/settings.json`. On-disk hook scripts under `hooks/` in older installs are deprecated.
+- **MCP** - Model Context Protocol; servers provide tools and resources to Claude Code.
+- **P0/P1/P2/P3** - review severities used by `agent-loops`. P0/P1 block loop exit; P2/P3 are filed as backlog issues.
+- **Progressive disclosure** - the skill loading model: only `SKILL.md` loads by default; `references/` files load on demand.
+- **Recommendation feedback** - `cortex skills feedback`. Trains the recommender on whether a suggested skill helped.
+- **Rating** - `cortex skills rate`. Long-term skill quality signal, broader than recommendation feedback.
+- **Rule** - a behavioral guardrail or coding convention activated session-wide.
+- **Scope** - the `.claude/` directory in use: `project` (nearest), `global` (`~/.claude/`), or `auto`.
+- **Skill** - a reusable knowledge module with optional reference files. Suggested, not activated.
+- **Slash command** - an alias generated from a skill by `cortex install link`. Format: `/<namespace>:<skill-name>`.
+- **Statusline** - the one-line status string Cortex renders for Claude Code's statusline integration.
+- **Watch mode** - `cortex suggest --watch`; monitors git-backed changes and continuously provides recommendations.
 
 ---
 

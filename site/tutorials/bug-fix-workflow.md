@@ -160,7 +160,7 @@ When the bug fix and regression check are ready, commit only the specific files
 that belong in the repair:
 
 ```bash
-cortex git commit "fix(scope): resolve regression" path/to/file1 path/to/file2
+cortex-git commit "fix(scope): resolve regression" path/to/file1 path/to/file2
 ```
 
 This matters even more in bug-fix work than in feature work. Fixes often happen
@@ -192,7 +192,7 @@ A practical bug-fix loop looks like this:
 6. /ctx:test-generation
 7. cortex suggest --review --context debug
 8. /ctx:requesting-code-review
-9. cortex git commit ...
+9. cortex-git commit ...
 ```
 
 This is different from the feature workflow because diagnosis is the center of

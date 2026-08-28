@@ -14,7 +14,7 @@ read_when:
 
 # bin/ Utilities
 
-Agent-facing tools for routine development work. These are the scripts agents (and humans) reach for during day-to-day sessions — tmux interaction, browser automation, safe commits, and Claude API helpers. They live in `bin/` and can be run directly or sourced into your shell.
+Agent-facing tools for routine development work. These are the scripts agents (and humans) reach for during day-to-day sessions - tmux interaction, browser automation, safe commits, and Claude API helpers. They live in `bin/` and can be run directly or sourced into your shell.
 
 > For project-internal migration and metadata repair scripts, see [scripts/ Utilities](scripts-utilities.md).
 
@@ -22,7 +22,7 @@ Agent-facing tools for routine development work. These are the scripts agents (a
 
 | Script | Language | Purpose |
 |--------|----------|---------|
-| [`tx`](#tx) | Bash | Tmux helper for agents — send commands, read output, wait for completion |
+| [`tx`](#tx) | Bash | Tmux helper for agents - send commands, read output, wait for completion |
 | [`browser_tools.ts`](#browser_toolsts) | TypeScript | Chrome DevTools automation without MCP |
 | [`committer`](#committer) | Bash | Safe git commit wrapper with guardrails |
 | [`claude_wrapper.sh`](#claude_wrappersh) | Zsh | Terminal title management for Claude sessions |
@@ -36,7 +36,7 @@ Agent-facing tools for routine development work. These are the scripts agents (a
 
 ## tx
 
-Tmux helper for agents. Manages windows, sends commands, reads output, and waits for processes — designed for agent workflows that need to interact with long-running processes in other terminal panes.
+Tmux helper for agents. Manages windows, sends commands, reads output, and waits for processes - designed for agent workflows that need to interact with long-running processes in other terminal panes.
 
 **Requires:** tmux, a running session (default: `labs`, override with `TMUX_SESSION`).
 
@@ -121,7 +121,7 @@ Lightweight Chrome DevTools helpers using Puppeteer. Drives Chrome directly via 
 | `nav <url>` | Navigate the current tab or open a new tab |
 | `eval <code>` | Evaluate JavaScript in the active page context |
 | `screenshot` | Capture the current viewport and print the temp PNG path |
-| `pick <message>` | Interactive DOM picker — prints metadata for clicked elements |
+| `pick <message>` | Interactive DOM picker - prints metadata for clicked elements |
 | `console` | Capture and display console logs from the active tab |
 | `search <query>` | Google search with optional readable content extraction |
 | `content <url>` | Extract readable content from a URL as markdown-like text |
@@ -160,27 +160,27 @@ Lightweight Chrome DevTools helpers using Puppeteer. Drives Chrome directly via 
 
 ## committer
 
-Safe git commit wrapper with guardrails. Prevents common mistakes: empty messages, staging entire repos, committing directories.
+Deprecated compatibility wrapper for `cortex-git commit` and
+`cortex-git patch`. The wrapper no longer implements staging or lock handling.
 
 ### Usage
 
 ```bash
-committer [--force] "commit message" file1 [file2 ...]
+committer [--patch diff-file] "commit message" file1 [file2 ...]
 ```
 
 ### Behavior
 
-1. Validates the commit message is non-empty and not a file path.
-2. Rejects `.` (staging everything) and directory paths.
-3. Unstages all files first (`git restore --staged :/`), then stages only the listed files.
-4. Attempts `git commit`. If it fails with a stale lock and `--force` is set, removes the lock file and retries.
-5. Reports the number of files committed.
+The wrapper delegates to `cortex-git` when installed, then falls back to the
+temporary `cortex git` compatibility command. It never removes Git's
+`index.lock`. Use `cortex-git lock status --json` and
+`cortex-git lock break --confirm` for owner-aware Cortex lock handling.
 
 ### Options
 
 | Option | Description |
 |--------|-------------|
-| `--force` | Remove stale `.git/index.lock` on commit failure and retry |
+| `--patch PATH` | Delegate to `cortex-git patch --diff PATH` |
 
 ### Examples
 
@@ -188,8 +188,8 @@ committer [--force] "commit message" file1 [file2 ...]
 # Commit specific files
 committer "fix(auth): prevent token refresh race" src/auth.py tests/test_auth.py
 
-# Force past a stale lock
-committer --force "chore: update deps" requirements.txt
+# Commit selected hunks
+committer --patch changes.diff "fix(auth): preserve token state" src/auth.py
 ```
 
 ---
@@ -215,7 +215,7 @@ cly --resume           # resume with title management
 
 ### What it does
 
-- Sets the terminal title to `<folder> — Claude` while Claude runs.
+- Sets the terminal title to `<folder> - Claude` while Claude runs.
 - Spawns a background process that resets the title every 0.5s (prevents Claude from changing it).
 - Restores the normal directory title on exit.
 - Runs Claude with `--dangerously-skip-permissions`.
@@ -269,7 +269,7 @@ Frontmatter must include `name` and `description`. Recommended: `author`, `versi
 
 ## file_utils.py
 
-Python utility library for working with the Claude Files API. Not a standalone CLI — import it in your scripts.
+Python utility library for working with the Claude Files API. Not a standalone CLI - import it in your scripts.
 
 ### Functions
 
@@ -293,7 +293,7 @@ file_ids = extract_file_ids(response)
 
 ## skill_utils.py
 
-Python utility library for managing custom skills with the Claude Skills API. Not a standalone CLI — import it in your scripts.
+Python utility library for managing custom skills with the Claude Skills API. Not a standalone CLI - import it in your scripts.
 
 ### Functions
 

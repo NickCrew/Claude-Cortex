@@ -1,59 +1,85 @@
-.TH CORTEX-GIT 1 "2026-05-02" "cortex-git 2.0.0" "User Commands"
+.TH CORTEX-GIT 1 "2026-08-27" "cortex-git 0.1.0" "User Commands"
 .SH NAME
-cortex-git \- Command-line tool
+cortex-git \- transaction-safe operations on ordinary Git repositories
 .SH SYNOPSIS
 .B cortex-git
+.I COMMAND
 [
-B-h
-    R | 
-        B--help
-               R]
-.br
-.B cortex-git
-
-ICOMMAND
-        R [
-           ISUBCOMMAND
-                      R] [
-                          IARGS
-                               R...]
+.I OPTIONS
+]
 .SH DESCRIPTION
 .B cortex-git
+creates ordinary Git commits, refs, indexes, stashes, branches, and worktrees.
+Commit and patch operations preserve unrelated staged content, run Git hooks,
+detect concurrent index or HEAD changes, and never remove Git's index.lock.
+.PP
+.B cortex git
+is a temporary compatibility command supplied by Cortex.
 .SH COMMANDS
-Available commands:
 .TP
-.B commit
-Stage files and commit atomically
+.B status [--json]
+Show HEAD, staged-path count, active index, lock, journal, and cleanup state.
 .TP
-.B patch
-Apply diff hunks to the index and commit
+.B commit [--dry-run] [--json] MESSAGE FILE...
+Commit complete working-tree versions of the named files.
 .TP
-.B push
-Push with safety checks
+.B patch [--dry-run] [--json] --diff PATH MESSAGE FILE...
+Commit only patch hunks whose paths are included in the explicit allowlist.
+Use --diff - to read a patch from standard input.
 .TP
-.B stash
-Safe stash operations
+.B push [--force] [REMOTE] [BRANCH]
+Push the current or named branch. Force push is refused for protected branches.
 .TP
-.B branch
-Safe branch operations
+.B stash {save,apply,list,drop}
+Save, inspect, apply, or explicitly drop ordinary Git stash entries.
 .TP
-.B worktree
-Git worktree management
+.B branch {create,switch}
+Create a branch without switching, or switch only from a clean working tree.
 .TP
-.SH OPTIONS
+.B worktree {list,add,remove,prune,dir}
+Manage ordinary Git worktrees.
 .TP
-.B \-h, \-\-help
-Show help message and exit
-.SH ENVIRONMENT
+.B lock status [--json]
+Inspect the Cortex-owned lock and durable transaction journal.
 .TP
-.B CLAUDE_PLUGIN_ROOT
-Override for context directory (set automatically by Claude Code when running plugin commands)
+.B lock break --confirm
+Remove a confirmed stale Cortex lock. This never removes Git's index.lock.
+.TP
+.B lock recover --confirm
+Finish or clear an interrupted transaction when HEAD and index evidence prove a
+safe action. Ambiguous state remains untouched for manual recovery.
+.SH TRANSACTION OUTCOMES
+.TP
+.B committed
+The intended commit was published and all postconditions passed.
+.TP
+.B rolled_back
+No intended commit remains. The active index was left in a proven safe state.
+.TP
+.B recovery_required
+Cortex cannot prove a safe terminal state. Inspect the journal with
+.BR "cortex-git lock status --json" .
+.SH EXIT STATUS
+.TP
+.B 0
+The command completed successfully.
+.TP
+.B 1
+The operation was rejected or rolled back safely.
+.TP
+.B 2
+Recovery is required before another transaction may begin.
 .SH FILES
+Cortex transaction files sit beside the active index resolved by
+.BR "git rev-parse --git-path index" .
 .TP
-.B ~/.claude/
-Default context directory containing agents, modes, rules, and other configuration
+.I index.cortex.lock
+Owner-aware Cortex serialization lock.
+.TP
+.I index.cortex-transaction.json
+Versioned durable recovery journal.
 .SH SEE ALSO
-.BR cortex-git-tui (1),
-.BR cortex-git-workflow (1)
+.BR git (1),
+.BR cortex (1)
 .SH AUTHORS
-Nicholas Ferguson <ncf423@gmail.com>
+Nicholas Ferguson <nick@atlascrew.dev>
