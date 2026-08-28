@@ -1,0 +1,92 @@
+name: Cortex Git
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "claude_ctx_py/git/**"
+      - "claude_ctx_py/cmd_git.py"
+      - "packages/cortex-git/**"
+      - "tests/unit/test_git_*.py"
+      - ".github/workflows/cortex-git.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "claude_ctx_py/git/**"
+      - "claude_ctx_py/cmd_git.py"
+      - "packages/cortex-git/**"
+      - "tests/unit/test_git_*.py"
+      - ".github/workflows/cortex-git.yml"
+
+jobs:
+  transaction-suite:
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python-version: ["3.10", "3.14"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python
+        run: uv python install ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: uv sync --dev --python ${{ matrix.python-version }}
+
+      - name: Run transaction suite
+        run: >-
+          uv run --python ${{ matrix.python-version }} pytest -v --tb=short
+          tests/unit/test_git_transaction.py
+          tests/unit/test_git_commit.py
+          tests/unit/test_git_patch.py
+          tests/unit/test_git_diagnostics.py
+          tests/unit/test_git_standalone_cli.py
+          tests/unit/test_git_package_sync.py
+          tests/unit/test_git_run.py
+          tests/unit/test_cmd_git.py
+
+      - name: Build standalone package
+        working-directory: packages/cortex-git
+        run: uv build
+
+  standalone-python39:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Set up Python 3.9
+        run: uv python install 3.9
+
+      - name: Build standalone package
+        working-directory: packages/cortex-git
+        run: uv build
+
+      - name: Install and inspect standalone CLI
+        run: |
+          uv venv --python 3.9 "$RUNNER_TEMP/cortex-git-venv"
+          uv pip install --python "$RUNNER_TEMP/cortex-git-venv/bin/python" packages/cortex-git/dist/*.whl
+          "$RUNNER_TEMP/cortex-git-venv/bin/cortex-git" --help
+
+      - name: Smoke-test installed transaction
+        run: |
+          mkdir "$RUNNER_TEMP/cortex-git-smoke"
+          cd "$RUNNER_TEMP/cortex-git-smoke"
+          git init -q
+          git config user.name "Cortex CI"
+          git config user.email "cortex@example.com"
+          printf 'v1\n' > intended.txt
+          git add intended.txt
+          git commit -qm initial
+          printf 'v2\n' > intended.txt
+          "$RUNNER_TEMP/cortex-git-venv/bin/cortex-git" commit "test: installed wheel" intended.txt
+          test "$(git show HEAD:intended.txt)" = "v2"

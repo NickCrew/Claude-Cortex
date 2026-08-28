@@ -1,4 +1,5 @@
 """Unit tests for claude_ctx_py.cmd_git (argument parsing and handler dispatch)."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -47,8 +48,39 @@ class TestPatchParsing:
         assert ns.files == ["file.py"]
 
     def test_multiple_diffs(self):
-        ns = _parse(["git", "patch", "--diff", "a.diff", "--diff", "b.diff", "msg", "f.py"])
+        ns = _parse(
+            ["git", "patch", "--diff", "a.diff", "--diff", "b.diff", "msg", "f.py"]
+        )
         assert ns.diff_files == ["a.diff", "b.diff"]
+
+    def test_dry_run_json(self):
+        ns = _parse(
+            [
+                "git",
+                "patch",
+                "--diff",
+                "a.diff",
+                "--dry-run",
+                "--json",
+                "msg",
+                "f.py",
+            ]
+        )
+        assert ns.dry_run is True
+        assert ns.json is True
+
+
+@pytest.mark.unit
+class TestDiagnosticsParsing:
+    def test_status_json(self):
+        ns = _parse(["git", "status", "--json"])
+        assert ns.git_command == "status"
+        assert ns.json is True
+
+    def test_lock_recover_requires_confirm(self):
+        ns = _parse(["git", "lock", "recover", "--confirm"])
+        assert ns.lock_command == "recover"
+        assert ns.confirm is True
 
 
 @pytest.mark.unit

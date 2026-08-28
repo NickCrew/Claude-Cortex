@@ -6,6 +6,7 @@ Delegates to :mod:`claude_ctx_py.git` for all domain logic.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -25,7 +26,13 @@ def build_git_parser(subparsers: argparse._SubParsersAction[Any]) -> None:
     commit_parser.add_argument(
         "--force",
         action="store_true",
-        help="Remove stale git lock files and retry",
+        help="Replace a confirmed stale Cortex transaction lock",
+    )
+    commit_parser.add_argument(
+        "--dry-run", action="store_true", help="Inspect without changing Git state"
+    )
+    commit_parser.add_argument(
+        "--json", action="store_true", help="Emit versioned JSON output"
     )
 
     # --- patch ---
@@ -41,12 +48,37 @@ def build_git_parser(subparsers: argparse._SubParsersAction[Any]) -> None:
         help="Diff file path (use - for stdin; repeatable)",
     )
     patch_parser.add_argument(
-        "files", nargs="+", help="Files allowed in the patch"
+        "--dry-run", action="store_true", help="Inspect without changing Git state"
     )
+    patch_parser.add_argument(
+        "--json", action="store_true", help="Emit versioned JSON output"
+    )
+
+    # --- status / lock ---
+    status_parser = git_sub.add_parser(
+        "status", help="Inspect Git and Cortex transaction state"
+    )
+    status_parser.add_argument(
+        "--json", action="store_true", help="Emit versioned JSON output"
+    )
+
+    lock_parser = git_sub.add_parser("lock", help="Inspect or recover Cortex locks")
+    lock_sub = lock_parser.add_subparsers(dest="lock_command")
+    lock_status_parser = lock_sub.add_parser("status", help="Inspect lock state")
+    lock_status_parser.add_argument(
+        "--json", action="store_true", help="Emit versioned JSON output"
+    )
+    lock_break = lock_sub.add_parser("break", help="Break a confirmed stale lock")
+    lock_break.add_argument("--confirm", action="store_true", required=True)
+    lock_recover = lock_sub.add_parser(
+        "recover", help="Finish or clear an interrupted transaction"
+    )
+    lock_recover.add_argument("--confirm", action="store_true", required=True)
+    patch_parser.add_argument("files", nargs="+", help="Files allowed in the patch")
     patch_parser.add_argument(
         "--force",
         action="store_true",
-        help="Remove stale git lock files and retry",
+        help="Replace a confirmed stale Cortex transaction lock",
     )
 
     # --- push ---
@@ -68,9 +100,7 @@ def build_git_parser(subparsers: argparse._SubParsersAction[Any]) -> None:
     stash_sub = stash_parser.add_subparsers(dest="stash_command")
 
     stash_save = stash_sub.add_parser("save", help="Stash current changes")
-    stash_save.add_argument(
-        "stash_message", nargs="?", help="Optional stash message"
-    )
+    stash_save.add_argument("stash_message", nargs="?", help="Optional stash message")
 
     stash_apply = stash_sub.add_parser(
         "apply", help="Apply a stash entry (keeps the stash)"
@@ -118,9 +148,7 @@ def build_git_parser(subparsers: argparse._SubParsersAction[Any]) -> None:
 
     wt_add = wt_sub.add_parser("add", help="Add a new worktree")
     wt_add.add_argument("wt_branch", metavar="branch", help="Branch name")
-    wt_add.add_argument(
-        "--path", dest="wt_path", help="Target path for the worktree"
-    )
+    wt_add.add_argument("--path", dest="wt_path", help="Target path for the worktree")
     wt_add.add_argument(
         "--base", dest="wt_base", help="Base ref for a new branch (default: HEAD)"
     )
@@ -159,6 +187,10 @@ def _print(text: str) -> None:
     sys.stdout.write(text + "\n")
 
 
+def _print_json(value: Any) -> None:
+    sys.stdout.write(json.dumps(value, indent=2, sort_keys=True) + "\n")
+
+
 def handle_git_command(args: argparse.Namespace) -> int:
     """Dispatch ``cortex git <subcommand>``."""
     from . import git
@@ -166,15 +198,24 @@ def handle_git_command(args: argparse.Namespace) -> int:
     cmd = getattr(args, "git_command", None)
 
     if cmd == "commit":
+        if getattr(args, "dry_run", False):
+            return _handle_dry_run("commit", args)
+        starting_head = _starting_head() if getattr(args, "json", False) else ""
         code, msg = git.git_commit(
             args.message,
             args.files,
             force_lock=getattr(args, "force", False),
         )
-        _print(msg)
+        if getattr(args, "json", False):
+            _print_mutation_json("commit", args.files, code, msg, starting_head)
+        else:
+            _print(msg)
         return code
 
     if cmd == "patch":
+        if getattr(args, "dry_run", False):
+            return _handle_dry_run("patch", args)
+        starting_head = _starting_head() if getattr(args, "json", False) else ""
         diff_content = _read_diff_inputs(getattr(args, "diff_files", []))
         if diff_content is None:
             return 1
@@ -184,8 +225,17 @@ def handle_git_command(args: argparse.Namespace) -> int:
             diff_content,
             force_lock=getattr(args, "force", False),
         )
-        _print(msg)
+        if getattr(args, "json", False):
+            _print_mutation_json("patch", args.files, code, msg, starting_head)
+        else:
+            _print(msg)
         return code
+
+    if cmd == "status":
+        return _handle_status(args)
+
+    if cmd == "lock":
+        return _handle_lock(args)
 
     if cmd == "push":
         code, msg = git.git_push(
@@ -209,13 +259,177 @@ def handle_git_command(args: argparse.Namespace) -> int:
     return 1
 
 
+def _repo_root() -> tuple[Path | None, str | None]:
+    from .git import resolve_repo_root
+
+    return resolve_repo_root()
+
+
+def _starting_head() -> str:
+    from .git import repository_status
+
+    repo_root, err = _repo_root()
+    if err or repo_root is None:
+        return ""
+    _code, status = repository_status(repo_root)
+    return str(status.get("head", ""))
+
+
+def _print_mutation_json(
+    operation: str,
+    files: list[str],
+    code: int,
+    message: str,
+    starting_head: str,
+) -> None:
+    from .git import repository_status
+
+    repo_root, err = _repo_root()
+    if err or repo_root is None:
+        _print_json(
+            {
+                "schema_version": 1,
+                "operation": operation,
+                "outcome": "recovery_required" if code == 2 else "rolled_back",
+                "exit_code": code,
+                "message": message,
+            }
+        )
+        return
+    _status_code, status = repository_status(repo_root)
+    recovery = status.get("recovery", {})
+    artifacts = [
+        item
+        for item in (
+            recovery.get("path"),
+            recovery.get("prepared_index"),
+            recovery.get("reconcile_index"),
+        )
+        if item and recovery.get("present")
+    ]
+    _print_json(
+        {
+            "schema_version": 1,
+            "operation": operation,
+            "repository_root": str(repo_root),
+            "active_index": status.get("active_index", ""),
+            "starting_head": starting_head,
+            "ending_head": status.get("head", ""),
+            "intended_paths": files,
+            "outcome": (
+                "committed"
+                if code == 0
+                else "recovery_required" if code == 2 else "rolled_back"
+            ),
+            "exit_code": code,
+            "message": message,
+            "cleanup_complete": status.get("cleanup_complete", False),
+            "recovery_artifacts": artifacts,
+        }
+    )
+
+
+def _handle_dry_run(operation: str, args: argparse.Namespace) -> int:
+    from .git import transaction_dry_run
+
+    repo_root, err = _repo_root()
+    if err or repo_root is None:
+        _print_json({"schema_version": 1, "outcome": "rejected", "error": err})
+        return 1
+    diff_content = None
+    if operation == "patch":
+        diff_content = _read_diff_inputs(getattr(args, "diff_files", []))
+        if diff_content is None:
+            return 1
+    code, result = transaction_dry_run(
+        operation,
+        args.files,
+        repo_root=repo_root,
+        cwd=Path.cwd(),
+        diff_content=diff_content,
+    )
+    if getattr(args, "json", False):
+        _print_json(result)
+    else:
+        blockers = result.get("blockers", [])
+        if blockers:
+            _print("Dry run rejected: " + "; ".join(blockers))
+        else:
+            paths = ", ".join(result.get("intended_paths", []))
+            _print(f"Dry run ready for {operation}: {paths}")
+    return code
+
+
+def _handle_status(args: argparse.Namespace) -> int:
+    from .git import repository_status
+
+    repo_root, err = _repo_root()
+    if err or repo_root is None:
+        _print_json({"schema_version": 1, "error": err})
+        return 1
+    code, result = repository_status(repo_root)
+    if getattr(args, "json", False):
+        _print_json(result)
+    else:
+        _print(
+            f"HEAD {result.get('head') or '(unborn)'}; "
+            f"staged paths {result.get('staged_change_count', 0)}; "
+            f"cleanup {'complete' if result.get('cleanup_complete') else 'required'}"
+        )
+    return code
+
+
+def _handle_lock(args: argparse.Namespace) -> int:
+    from .git import (
+        break_cortex_lock,
+        lock_status,
+        recover_cortex_transaction,
+    )
+
+    repo_root, err = _repo_root()
+    if err or repo_root is None:
+        _print(err or "Not a git repository")
+        return 1
+    sub = getattr(args, "lock_command", None)
+    if sub == "status":
+        code, result = lock_status(repo_root)
+        if getattr(args, "json", False):
+            _print_json(result)
+        else:
+            lock = result.get("lock", {})
+            recovery = result.get("recovery", {})
+            git_lock = result.get("git_index_lock", {})
+            _print(
+                f"Cortex lock {'present' if lock.get('present') else 'absent'}; "
+                f"Git index lock {'present' if git_lock.get('present') else 'absent'}; "
+                f"recovery {'present' if recovery.get('present') else 'absent'}"
+            )
+        return code
+    if sub == "break":
+        code, message = break_cortex_lock(
+            repo_root, confirm=getattr(args, "confirm", False)
+        )
+        _print(message)
+        return code
+    if sub == "recover":
+        code, message = recover_cortex_transaction(
+            repo_root, confirm=getattr(args, "confirm", False)
+        )
+        _print(message)
+        return code
+    _print("Lock subcommand required. Use 'cortex git lock --help'.")
+    return 1
+
+
 def _read_diff_inputs(diff_files: list[str]) -> str | None:
     """Read and concatenate diff file content.  Returns ``None`` on error."""
     parts: list[str] = []
     for path in diff_files:
         if path == "-":
             if sys.stdin.isatty():
-                sys.stderr.write("Error: --diff - requires piped input, not a terminal\n")
+                sys.stderr.write(
+                    "Error: --diff - requires piped input, not a terminal\n"
+                )
                 return None
             parts.append(sys.stdin.read())
         else:

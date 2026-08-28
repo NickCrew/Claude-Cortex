@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cortex-git"
+version = "0.1.0"
+description = "Transaction-safe ordinary Git command-line operations"
+requires-python = ">=3.9"
+readme = "README.md"
+license = "MIT"
+
+[project.scripts]
+cortex-git = "cortex_git.standalone_cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cortex_git"]
+
+[tool.hatch.build.targets.sdist]
+include = ["README.md", "pyproject.toml", "src/cortex_git"]

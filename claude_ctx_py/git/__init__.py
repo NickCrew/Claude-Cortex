@@ -7,6 +7,13 @@ from __future__ import annotations
 
 from .branch import git_branch_create, git_branch_switch
 from .commit import git_commit
+from .diagnostics import (
+    break_cortex_lock,
+    lock_status,
+    recover_cortex_transaction,
+    repository_status,
+    transaction_dry_run,
+)
 from .patch import git_patch
 from .push import git_push
 from .run import (
@@ -46,6 +53,11 @@ __all__ = [
     # commit / patch
     "git_commit",
     "git_patch",
+    "repository_status",
+    "transaction_dry_run",
+    "lock_status",
+    "break_cortex_lock",
+    "recover_cortex_transaction",
     # push
     "git_push",
     # stash

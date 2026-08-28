@@ -259,18 +259,18 @@ CORTEX_ALIASES_MARKER_START = "# >>> cortex aliases >>>"
 CORTEX_ALIASES_MARKER_END = "# <<< cortex aliases <<<"
 
 CORTEX_ALIASES_CONTENT = """\
-# cortex aliases — managed by `cortex install aliases`.
+# cortex aliases, managed by `cortex install aliases`.
 # Edit freely; rerunning with --force overwrites this file.
 # To disable, remove the marker block from your shell rc file.
 
 alias cx='cortex'
 
 # Git
-alias cgc='cortex git commit'
-alias cgp='cortex git patch'
-alias cgs='cortex git stash'
-alias cgb='cortex git branch'
-alias cgpu='cortex git push'
+alias cgc='cortex-git commit'
+alias cgp='cortex-git patch'
+alias cgs='cortex-git stash'
+alias cgb='cortex-git branch'
+alias cgpu='cortex-git push'
 
 # Docs + project memories
 alias cdx='cortex docs'
@@ -341,7 +341,7 @@ def install_aliases(
     if shell not in ("bash", "zsh"):
         return 1, (
             f"Unsupported shell for aliases: {shell}. "
-            "Supported: bash, zsh. Fish uses different syntax — "
+            "Supported: bash, zsh. Fish uses different syntax, "
             "open an issue if you'd like support."
         )
 
@@ -375,7 +375,7 @@ def install_aliases(
             return 1, f"Failed to read {rc}: {exc}"
 
     if CORTEX_ALIASES_MARKER_START in existing:
-        actions.append(f"{rc} already sources cortex aliases — left unchanged")
+        actions.append(f"{rc} already sources cortex aliases, left unchanged")
     elif dry_run:
         actions.append(f"Would append source block to: {rc}")
     else:
@@ -750,7 +750,7 @@ def _link_files_into_dir(
                 pass
     elif category == "schemas":
         # Flat directory of schema files. Symlink each so that updates to the
-        # repo copies propagate automatically — schemas are shipped artifacts,
+        # repo copies propagate automatically. Schemas are shipped artifacts,
         # not user-customized settings.
         for schema_file in sorted(src.iterdir()):
             if not schema_file.is_file():
@@ -768,7 +768,7 @@ def _link_files_into_dir(
                     skipped += 1
                     continue
             elif link_path.exists():
-                # Plain copy (legacy install) — replace with symlink on --force,
+                # Plain copy (legacy install), replace with symlink on --force,
                 # otherwise skip so we don't clobber a user's local override.
                 if not force:
                     skipped += 1

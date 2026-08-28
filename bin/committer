@@ -1,99 +1,30 @@
 #!/usr/bin/env bash
-# Credits: Peter Steinberger
 
 set -euo pipefail
-# Disable glob expansion to handle brackets in file paths
 set -f
 
-# --- Conventional Commits validation ---
-KNOWN_TYPES="feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert"
-SUBJECT_MAX_LENGTH=72
-
-validate_commit_message() {
-  local msg="$1"
-  local subject="${msg%%$'\n'*}"
-
-  if [[ -z "${subject// /}" ]]; then
-    printf 'Warning: commit message is empty\n' >&2
-    return
-  fi
-
-  if ! [[ "$subject" =~ ^([a-z]+)(\([a-z0-9_/-]+\))?!?:\ .+ ]]; then
-    printf 'Warning: message does not match conventional format: type(scope): summary\n' >&2
-    return
-  fi
-
-  local commit_type="${BASH_REMATCH[1]}"
-  if ! [[ "$commit_type" =~ ^($KNOWN_TYPES)$ ]]; then
-    printf 'Warning: unknown commit type: %s\n' "$commit_type" >&2
-  fi
-
-  if (( ${#subject} > SUBJECT_MAX_LENGTH )); then
-    printf 'Warning: subject line is %d chars (recommended max %d)\n' "${#subject}" "$SUBJECT_MAX_LENGTH" >&2
-  fi
-}
-
-# --- Atomicity checks ---
-check_atomicity() {
-  local msg="$1"
-  shift
-  local files=("$@")
-  local subject="${msg%%$'\n'*}"
-
-  # Check for conjunctions suggesting multiple changes
-  local body_after_type="${subject#*: }"
-  if [[ "$body_after_type" =~ (\ and\ |\ also\ |\ plus\ ) ]]; then
-    printf 'Warning: message contains "%s"; consider splitting into separate commits\n' "${BASH_REMATCH[1]// /}" >&2
-  fi
-
-  # File count threshold (default 10)
-  if (( ${#files[@]} > 10 )); then
-    printf 'Warning: %d files exceeds typical threshold for an atomic commit\n' "${#files[@]}" >&2
-  fi
-
-  # Directory spread check
-  local dir_list=""
-  local dir_count=0
-  for f in "${files[@]}"; do
-    local dir="${f%%/*}"
-    if [[ "$dir" == "$f" ]]; then
-      dir="."
-    fi
-    if [[ "|$dir_list|" != *"|$dir|"* ]]; then
-      dir_list="${dir_list}|${dir}"
-      (( dir_count += 1 ))
-    fi
-  done
-  if (( dir_count >= 3 )); then
-    printf 'Warning: changes span %d top-level directories\n' "$dir_count" >&2
-  fi
-}
-
 usage() {
-  printf 'Usage: %s [--force] [--patch <diff-file>|--patch -] "commit message" "file" ["file" ...]\n' "$(basename "$0")" >&2
+  printf 'Usage: %s [--patch <diff-file>|--patch -] "commit message" "file" ["file" ...]\n' "$(basename "$0")" >&2
   exit 2
 }
 
-if [ "$#" -lt 2 ]; then
-  usage
-fi
-
-force_delete_lock=false
-patch_inputs=()
+command_name='commit'
+diff_args=()
 
 while [ "$#" -gt 0 ]; do
   case "${1:-}" in
     --force)
-      force_delete_lock=true
-      shift
+      printf 'Error: --force no longer removes Git locks. Use cortex-git lock status, then cortex-git lock break --confirm for a confirmed stale Cortex lock.\n' >&2
+      exit 2
       ;;
     --patch)
+      command_name='patch'
       shift
       if [ "$#" -eq 0 ]; then
         printf 'Error: --patch requires a diff file path or - for stdin\n' >&2
-        exit 1
+        exit 2
       fi
-      patch_inputs+=("$1")
+      diff_args+=(--diff "$1")
       shift
       ;;
     --)
@@ -114,195 +45,13 @@ if [ "$#" -lt 2 ]; then
   usage
 fi
 
-commit_message=$1
-shift
-
-if [[ "$commit_message" != *[![:space:]]* ]]; then
-  printf 'Error: commit message must not be empty\n' >&2
-  exit 1
+if command -v cortex-git >/dev/null 2>&1; then
+  exec cortex-git "$command_name" "${diff_args[@]}" "$@"
 fi
 
-if [ -e "$commit_message" ]; then
-  printf 'Error: first argument looks like a file path ("%s"); provide the commit message first\n' "$commit_message" >&2
-  exit 1
+if command -v cortex >/dev/null 2>&1; then
+  exec cortex git "$command_name" "${diff_args[@]}" "$@"
 fi
 
-if [ "$#" -eq 0 ]; then
-  usage
-fi
-
-files=("$@")
-use_patch_mode=false
-if [ "${#patch_inputs[@]}" -gt 0 ]; then
-  use_patch_mode=true
-fi
-
-# Disallow "." because it stages the entire repository and defeats the helper's safety guardrails.
-for file in "${files[@]}"; do
-  if [ "$file" = "." ]; then
-    printf 'Error: "." is not allowed; list specific paths instead\n' >&2
-    exit 1
-  fi
-    if [ -d "$file" ]; then
-    printf 'Error: "%s" is a directory; list specific files instead\n' "$file" >&2
-    exit 1
-  fi
-done
-
-last_commit_error=''
-
-# Advisory validation (never blocks)
-validate_commit_message "$commit_message"
-check_atomicity "$commit_message" "${files[@]}"
-
-run_git_commit() {
-  local stderr_log
-  stderr_log=$(mktemp)
-  local commit_args=("commit" "-m" "$commit_message")
-  # In patch mode, omit pathspec to avoid --only semantics clobbering
-  # the hunks we staged via apply --cached.
-  if [ "$use_patch_mode" = false ]; then
-    commit_args+=("--" "${files[@]}")
-  fi
-  if git "${commit_args[@]}" 2> >(tee "$stderr_log" >&2); then
-    rm -f "$stderr_log"
-    last_commit_error=''
-    return 0
-  fi
-
-  last_commit_error=$(cat "$stderr_log")
-  rm -f "$stderr_log"
-  return 1
-}
-
-for file in "${files[@]}"; do
-  if [ ! -e "$file" ]; then
-    # Allow staging deletions: when a file is removed from disk, it may no longer exist in the index
-    # (once staged for deletion), but it can still exist in HEAD.
-    if ! git ls-files --error-unmatch -- "$file" >/dev/null 2>&1; then
-      if ! git cat-file -e "HEAD:$file" >/dev/null 2>&1; then
-        printf 'Error: file not found: %s\n' "$file" >&2
-        exit 1
-      fi
-    fi
-  fi
-done
-
-normalize_path() {
-  local value="$1"
-  # Keep relative paths stable for comparison with git diff --name-only output.
-  value="${value#./}"
-  printf '%s\n' "$value"
-}
-
-patch_file=''
-cleanup_files=()
-cleanup() {
-  for f in "${cleanup_files[@]+"${cleanup_files[@]}"}"; do
-    [ -n "$f" ] && [ -f "$f" ] && rm -f "$f"
-  done
-}
-trap cleanup EXIT
-
-if [ "$use_patch_mode" = true ]; then
-  patch_file=$(mktemp)
-  cleanup_files+=("$patch_file")
-
-  for patch_input in "${patch_inputs[@]}"; do
-    if [ "$patch_input" = "-" ]; then
-      cat >>"$patch_file"
-    else
-      if [ ! -f "$patch_input" ]; then
-        printf 'Error: patch file not found: %s\n' "$patch_input" >&2
-        exit 1
-      fi
-      cat "$patch_input" >>"$patch_file"
-    fi
-    printf '\n' >>"$patch_file"
-  done
-
-  if [ ! -s "$patch_file" ]; then
-    printf 'Error: patch input is empty\n' >&2
-    exit 1
-  fi
-fi
-
-unstage_err=$(git restore --staged :/ 2>&1) || {
-  # Fresh repo with no HEAD is fine
-  if [[ "$unstage_err" == *"Could not resolve HEAD"* ]] || [[ "$unstage_err" == *"HEAD"* ]]; then
-    : # nothing to unstage
-  elif [ "$force_delete_lock" = true ]; then
-    lock_path=$(printf '%s\n' "$unstage_err" | awk -F"'" '/Unable to create .*\.git\/index\.lock/ { print $2; exit }')
-    if [ -n "$lock_path" ] && [ -e "$lock_path" ]; then
-      rm -f "$lock_path"
-      printf 'Removed stale git lock: %s\n' "$lock_path" >&2
-      git restore --staged :/ 2>/dev/null || true
-    else
-      printf 'Error: failed to unstage: %s\n' "$unstage_err" >&2
-      exit 1
-    fi
-  else
-    printf 'Error: failed to unstage: %s\n' "$unstage_err" >&2
-    exit 1
-  fi
-}
-
-if [ "$use_patch_mode" = true ]; then
-  if ! git apply --cached -- "$patch_file"; then
-    printf 'Error: failed to apply patch to index\n' >&2
-    exit 1
-  fi
-
-  mapfile -t staged_files < <(git diff --cached --name-only)
-  if [ "${#staged_files[@]}" -eq 0 ]; then
-    printf 'Warning: no staged changes detected from patch input\n' >&2
-    exit 1
-  fi
-
-  for staged in "${staged_files[@]}"; do
-    staged_norm=$(normalize_path "$staged")
-    allowed=false
-    for file in "${files[@]}"; do
-      if [ "$staged_norm" = "$(normalize_path "$file")" ]; then
-        allowed=true
-        break
-      fi
-    done
-    if [ "$allowed" = false ]; then
-      printf 'Error: patch staged unexpected file: %s\n' "$staged_norm" >&2
-      printf 'Allowed files: %s\n' "${files[*]}" >&2
-      exit 1
-    fi
-  done
-else
-  git add -A -- "${files[@]}"
-fi
-
-if git diff --staged --quiet; then
-  printf 'Warning: no staged changes detected for: %s\n' "${files[*]}" >&2
-  exit 1
-fi
-
-committed=false
-if run_git_commit; then
-  committed=true
-elif [ "$force_delete_lock" = true ]; then
-  lock_path=$(
-    printf '%s\n' "$last_commit_error" |
-      awk -F"'" '/Unable to create .*\.git\/index\.lock/ { print $2; exit }'
-  )
-
-  if [ -n "$lock_path" ] && [ -e "$lock_path" ]; then
-    rm -f "$lock_path"
-    printf 'Removed stale git lock: %s\n' "$lock_path" >&2
-    if run_git_commit; then
-      committed=true
-    fi
-  fi
-fi
-
-if [ "$committed" = false ]; then
-  exit 1
-fi
-
-printf 'Committed "%s" with %d files\n' "$commit_message" "${#files[@]}"
+printf 'Error: cortex-git is not installed and the cortex compatibility command is unavailable\n' >&2
+exit 127
