@@ -69,6 +69,7 @@ when the working tree has accumulated more than one logical group.
 - Create worktrees under a `.worktrees/` directory at the repository root.
 - `.worktrees/` is ignored by git globally
 - Branch names should be short and descriptive, in lowercase hyphen-case and prefixed by the issue number (when one exists/is known)
+- If a ticket number is known, use the format `ticket/<prefix>-<number>`
 - Before switching branches, ensure dirty state is committed, stashed,
   or genuinely intentional for the destination. Don't carry unrelated
   work-in-progress across a branch boundary.
