@@ -14,13 +14,13 @@
 #   --git [base-ref]  Only include source files changed since base-ref (default: HEAD~1)
 #   -- path...        Limit git diff to these paths (passed to git diff)
 #   --debug           Save prompt and provider output to log files for debugging
-#   --provider <name> auto (default), claude, gemini, or codex
+#   --provider <name> auto (default), claude, or codex (gemini: deprecated)
 #   --jumbo           Bypass the source+test size guard for a single run. Use only
 #                     after the default abort forced you to consider splitting
 #                     and you determined the module cannot be decomposed.
 #
 # Environment:
-#   AGENT_LOOPS_LLM_PROVIDER Default provider selection: auto|claude|gemini|codex
+#   AGENT_LOOPS_LLM_PROVIDER Default provider selection: auto|claude|codex
 #   AGENT_LOOPS_SELF_PROVIDER Current agent provider for self-last auto ordering
 #                             (auto-detects Codex/Gemini/Claude when session markers exist)
 #   TEST_REVIEW_PROVIDER     Override provider selection for this script only
@@ -53,6 +53,8 @@ source "$SCRIPT_DIR/review-provider.sh"
 
 CALLER_CWD="$(pwd -P)"
 VALIDATOR="$SCRIPT_DIR/validate-review-contract.py"
+ANNOTATOR="$SCRIPT_DIR/annotate-review-artifact.py"
+METRICS="$SCRIPT_DIR/loop-metrics.py"
 
 # Resolve repo root from caller's CWD (best-effort). Unlike specialist-review,
 # this script can still run without git metadata because it reads files directly.
@@ -135,7 +137,7 @@ while [[ $# -gt 0 ]]; do
     shift
     REQUESTED_PROVIDER="${1:-}"
     if [[ -z "$REQUESTED_PROVIDER" ]]; then
-      echo "Error: --provider requires auto, claude, gemini, or codex" >&2
+      echo "Error: --provider requires auto, claude, or codex (gemini is deprecated)" >&2
       exit 1
     fi
     shift
@@ -364,8 +366,9 @@ _TMP_WORKFLOW=$(mktemp /tmp/test-review-workflow.XXXXXX)
 _TMP_SOURCE=$(mktemp /tmp/test-review-source.XXXXXX)
 _TMP_TESTS=$(mktemp /tmp/test-review-tests.XXXXXX)
 _TMP_DIFF=$(mktemp /tmp/test-review-diff.XXXXXX)
+_TMP_USAGE=$(mktemp /tmp/test-review-usage.XXXXXX)
 _HEARTBEAT_PID=""
-trap '[[ -n "$_HEARTBEAT_PID" ]] && kill "$_HEARTBEAT_PID" 2>/dev/null; rm -f "$SYSTEM_PROMPT_FILE" "$_TMP_STANDARDS" "$_TMP_WORKFLOW" "$_TMP_SOURCE" "$_TMP_TESTS" "$_TMP_DIFF"' EXIT
+trap '[[ -n "$_HEARTBEAT_PID" ]] && kill "$_HEARTBEAT_PID" 2>/dev/null; rm -f "$SYSTEM_PROMPT_FILE" "$_TMP_STANDARDS" "$_TMP_WORKFLOW" "$_TMP_SOURCE" "$_TMP_TESTS" "$_TMP_DIFF" "$_TMP_USAGE"' EXIT
 
 printf '%s' "$STANDARDS_CONTENT" >"$_TMP_STANDARDS"
 printf '%s' "$WORKFLOW_CONTENT" >"$_TMP_WORKFLOW"
@@ -543,6 +546,69 @@ if ! command -v python3 >/dev/null 2>&1; then
   exit 1
 fi
 
+HEAD_COMMIT="$(git rev-parse HEAD 2>/dev/null || printf '%s' '(not available)')"
+if [[ -n "$GIT_MODE" ]]; then
+  BASE_COMMIT="$(git rev-parse "${BASE_REF}^{commit}" 2>/dev/null || printf '%s' "$BASE_REF (unresolved)")"
+else
+  BASE_COMMIT="(not applicable: full or quick audit)"
+fi
+if [[ ${#PATH_FILTERS[@]} -gt 0 ]]; then
+  PATH_FILTER_LABEL="$MODULE_PATH :: ${PATH_FILTERS[*]}"
+else
+  PATH_FILTER_LABEL="$MODULE_PATH"
+fi
+DISPOSITION_LABEL="test audit; all reported gaps reflect the current source and tests"
+
+# Mirror of the specialist-review recorder, scoped to the test-audit loop.
+# Bookkeeping never fails an audit.
+_record_loop_metrics() {
+  local status="$1"
+  local provider="$2"
+  local artifact="${3:-}"
+  local role="${4:-primary}"
+
+  [[ "${AGENT_LOOPS_METRICS:-1}" == "0" ]] && return 0
+  [[ -f "$METRICS" ]] || return 0
+
+  local -a metric_args=(python3 "$METRICS" record
+    --loop test-audit
+    --role "$role"
+    --provider "$provider"
+    --status "$status"
+    --duration "${ELAPSED:-0}"
+  )
+  local model effort
+  model="$(review_provider_model "$provider" "")"
+  effort="$(review_provider_effort "$provider" "")"
+  [[ -n "$model" ]] && metric_args+=(--model "$model")
+  [[ -n "$effort" ]] && metric_args+=(--effort "$effort")
+  [[ -s "$_TMP_USAGE" ]] && metric_args+=(--usage-file "$_TMP_USAGE")
+  [[ -n "$artifact" && -f "$artifact" ]] && metric_args+=(--artifact "$artifact")
+
+  "${metric_args[@]}" >/dev/null 2>&1 || true
+}
+
+_annotate_audit_artifact() {
+  local artifact="$1"
+  local provider="$2"
+  local model_override="${3:-}"
+  local effort_override="${4:-}"
+  local model effort dispositions
+  model="$(review_provider_model "$provider" "$model_override")"
+  effort="$(review_provider_effort "$provider" "$effort_override")"
+  dispositions="$(sed -n 's/^\*\*Finding dispositions:\*\*[[:space:]]*//p' "$artifact" | head -1)"
+  [[ -n "$model" ]] || model="(provider default)"
+  [[ -n "$effort" ]] || effort="(provider default)"
+  [[ -n "$dispositions" ]] || dispositions="$DISPOSITION_LABEL"
+  python3 "$ANNOTATOR" test-audit "$artifact" \
+    --model "$provider/$model" \
+    --effort "$effort" \
+    --base "$BASE_COMMIT" \
+    --head "$HEAD_COMMIT" \
+    --path-filter "$PATH_FILTER_LABEL" \
+    --dispositions "$dispositions"
+}
+
 if [[ -n "$SECONDARY_PROVIDER" && "$SECONDARY_PROVIDER" != "none" && "$SECONDARY_PROVIDER" != "off" && "$SECONDARY_PROVIDER" != "0" ]]; then
   if ! review_provider_is_available "$SECONDARY_PROVIDER"; then
     echo "Error: Secondary provider '$SECONDARY_PROVIDER' is not available in PATH." >&2
@@ -609,6 +675,7 @@ _run_secondary_audit() {
   local secondary_artifact="$OUTPUT_DIR/test-audit-$TIMESTAMP.secondary-$SECONDARY_PROVIDER.md"
   local secondary_stderr="$OUTPUT_DIR/test-audit-$TIMESTAMP.secondary-$SECONDARY_PROVIDER.stderr.log"
   local secondary_timeout
+  local primary_model primary_effort secondary_model secondary_effort
 
   if ! review_provider_is_available "$SECONDARY_PROVIDER"; then
     echo "Error: Secondary provider '$SECONDARY_PROVIDER' is not available in PATH." >&2
@@ -623,7 +690,8 @@ _run_secondary_audit() {
   rm -f "$secondary_artifact"
   START_TIME=$(date +%s)
   _heartbeat_start "Secondary $(review_provider_display_name "$SECONDARY_PROVIDER")" "$START_TIME"
-  if review_provider_run "$SECONDARY_PROVIDER" "$SYSTEM_PROMPT_FILE" "$secondary_artifact" "$secondary_stderr" "$secondary_timeout" "$SECONDARY_MODEL" "$SECONDARY_EFFORT"; then
+  : >"$_TMP_USAGE"
+  if review_provider_run "$SECONDARY_PROVIDER" "$SYSTEM_PROMPT_FILE" "$secondary_artifact" "$secondary_stderr" "$secondary_timeout" "$SECONDARY_MODEL" "$SECONDARY_EFFORT" "$_TMP_USAGE"; then
     _heartbeat_stop
   else
     local secondary_exit=$?
@@ -655,6 +723,8 @@ _run_secondary_audit() {
     fi
   fi
 
+  _annotate_audit_artifact "$secondary_artifact" "$SECONDARY_PROVIDER" "$SECONDARY_MODEL" "$SECONDARY_EFFORT"
+
   if ! python3 "$SCRIPT_DIR/synthesize-review-artifacts.py" test-audit \
     --primary="$primary_saved" \
     --secondary="$secondary_artifact" \
@@ -681,6 +751,22 @@ _run_secondary_audit() {
     _emit_failure_summary "Synthesized artifact validation failed"
     exit 1
   fi
+
+  primary_model="$(review_provider_model "$primary_provider")"
+  primary_effort="$(review_provider_effort "$primary_provider")"
+  secondary_model="$(review_provider_model "$SECONDARY_PROVIDER" "$SECONDARY_MODEL")"
+  secondary_effort="$(review_provider_effort "$SECONDARY_PROVIDER" "$SECONDARY_EFFORT")"
+  [[ -n "$primary_model" ]] || primary_model="(provider default)"
+  [[ -n "$primary_effort" ]] || primary_effort="(provider default)"
+  [[ -n "$secondary_model" ]] || secondary_model="(provider default)"
+  [[ -n "$secondary_effort" ]] || secondary_effort="(provider default)"
+  python3 "$ANNOTATOR" test-audit "$OUTPUT_FILE" \
+    --model "primary=$primary_provider/$primary_model, secondary=$SECONDARY_PROVIDER/$secondary_model" \
+    --effort "primary=$primary_effort, secondary=$secondary_effort" \
+    --base "$BASE_COMMIT" \
+    --head "$HEAD_COMMIT" \
+    --path-filter "$PATH_FILTER_LABEL" \
+    --dispositions "$DISPOSITION_LABEL; synthesized from both accepted artifacts"
 
   rm -f "$secondary_stderr"
   return 0
@@ -723,13 +809,16 @@ for PROVIDER in "${PROVIDERS[@]}"; do
   START_TIME=$(date +%s)
   _heartbeat_start "$(review_provider_display_name "$PROVIDER")" "$START_TIME"
 
-  if review_provider_run "$PROVIDER" "$SYSTEM_PROMPT_FILE" "$OUTPUT_FILE" "$STDERR_LOG" "$TIMEOUT_SECONDS"; then
+  : >"$_TMP_USAGE"
+  if review_provider_run "$PROVIDER" "$SYSTEM_PROMPT_FILE" "$OUTPUT_FILE" "$STDERR_LOG" "$TIMEOUT_SECONDS" "" "" "$_TMP_USAGE"; then
     _heartbeat_stop
     ELAPSED=$(($(date +%s) - START_TIME))
     echo "$(review_provider_display_name "$PROVIDER") finished in ${ELAPSED}s" >&2
 
     if review_provider_has_meaningful_content "$OUTPUT_FILE"; then
       if python3 "$VALIDATOR" test-audit "$OUTPUT_FILE" >/dev/null 2>&1; then
+        _record_loop_metrics ok "$PROVIDER" "$OUTPUT_FILE"
+        _annotate_audit_artifact "$OUTPUT_FILE" "$PROVIDER"
         if [[ "$DEBUG" != "1" ]]; then
           rm -f "$STDERR_LOG"
         fi
@@ -754,6 +843,7 @@ for PROVIDER in "${PROVIDERS[@]}"; do
         else
           rm -f "$NORMALIZED_OUTPUT"
         fi
+        _annotate_audit_artifact "$OUTPUT_FILE" "$PROVIDER"
         if [[ "$DEBUG" != "1" ]]; then
           rm -f "$STDERR_LOG"
         fi
@@ -768,6 +858,7 @@ for PROVIDER in "${PROVIDERS[@]}"; do
         echo "Warning: $(review_provider_display_name "$PROVIDER") output could not be normalized; preserving raw artifact as invalid." >&2
       fi
 
+      _record_loop_metrics invalid "$PROVIDER"
       echo "Error: $(review_provider_display_name "$PROVIDER") output did not match the test audit contract." >&2
       python3 "$VALIDATOR" test-audit "$OUTPUT_FILE" >&2 || true
       PARTIAL_OUTPUT="$OUTPUT_DIR/test-audit-$TIMESTAMP.$PROVIDER.invalid.md"

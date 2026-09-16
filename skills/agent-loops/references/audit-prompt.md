@@ -14,6 +14,8 @@ The very first non-whitespace characters of your output must be `## Test Gap Rep
 5. **Use only these severities for gaps:** `P0`, `P1`, `P2`.
 6. **Do not output analysis notes outside the required format.**
 7. **Do not prepend status text.** Do not emit MCP notes, tool status, fences, or any text before the first heading.
+8. **Evidence threshold for blockers.** Every P0 or P1 must cite a concrete behavior or consumer and a reproducible test that would expose the gap. Hypothetical downstream risk with no identified consumer is P2 at most.
+9. **Falsify blockers first.** Before publishing each proposed P0 or P1, try to disprove it using the complete source and tests. Publish it only when the gap survives that check.
 
 ## TESTING STANDARDS
 
@@ -49,6 +51,11 @@ The very first non-whitespace characters of your output must be `## Test Gap Rep
    - P1: Reliability risk, missing error handling, edge cases
    - P2: Completeness improvement, nice-to-have coverage
 
+   Before assigning P0 or P1, try to find existing coverage that closes the gap
+   and try to show that the claimed failure cannot occur. If the claim survives,
+   cite the exact behavior or consumer and the test that would reproduce it. If no
+   concrete consumer or failure path can be found, use P2 at most.
+
 4. **Output the report** directly to stdout using the exact format below.
 
 ## REQUIRED OUTPUT FORMAT
@@ -72,12 +79,16 @@ The very first non-whitespace characters of your output must be `## Test Gap Rep
 **Behavior:** [behavior description]
 **Status:** Missing / Shallow
 **Why it matters:** [risk]
+**Evidence:** [behavior or consumer and the reproducible failing test]
+**Falsification:** [existing coverage or code path checked, and why it did not disprove the gap]
 **Suggested test approach:** [how to test it]
 
 #### P1-001: [title]
 **Behavior:** [behavior description]
 **Status:** Missing / Shallow
 **Why it matters:** [risk]
+**Evidence:** [behavior or consumer and the reproducible failing test]
+**Falsification:** [existing coverage or code path checked, and why it did not disprove the gap]
 **Suggested test approach:** [how to test it]
 
 #### P2-001: [title]
@@ -100,6 +111,7 @@ Additional rules:
 - If there are no gaps, still include `### Prioritized Gaps`, then write `_No prioritized gaps._`
 - Number gaps separately within each severity (`P1-001`, `P1-002`, etc.)
 - A shallow test must still appear in `### Prioritized Gaps`
+- Every P0/P1 must include both `Evidence` and `Falsification`
 - Do not include any sections other than `## Test Gap Report`, `### Behavior Inventory`, `### Prioritized Gaps`, and `### Summary`
 - Do not include overall prose introductions before the required sections
 - Copy the section headings exactly as written above

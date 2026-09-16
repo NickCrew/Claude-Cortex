@@ -210,6 +210,17 @@ Scope `specialist-review` to **source files only**. Do NOT include test files
 (`*.test.*`, `*.spec.*`, `__tests__/`) in the path filter — tests are reviewed
 separately in **Loop 2** via `diff-test-audit`.
 
+Source reviewers must not publish test-coverage findings. They must also exclude
+pre-existing defects unless the reviewed change activates the defect, makes it
+reachable, or materially worsens it.
+
+#### IMPORTANT: Blocking Findings Need Concrete Evidence
+
+Every P0/P1 must cite a concrete failing path, identified consumer, violated
+contract, or reproducible test. A hypothetical downstream risk with no identified
+consumer is P2 at most. Before publishing any P0/P1, the reviewer must try to
+falsify it against the scoped diff, complete current files, and prior disposition.
+
 #### IMPORTANT: Do Not Review the Code Yourself
 
 Your ONLY job is to invoke an independent reviewer and read the output artifact. Do
@@ -293,9 +304,13 @@ the entire repo diff to the reviewer, wasting tokens and risking timeouts.
 
 Provider selection:
 
-- Default is `auto`, which tries Claude first, keeps the current agent's own model
-  family last, and uses the remaining provider in between.
-- Override per run with `--provider auto|claude|gemini|codex`.
+- Default is `auto`, which tries Claude first and keeps the current agent's own
+  model family last.
+- Override per run with `--provider auto|claude|codex`.
+- **Gemini is deprecated.** `auto` never selects it, and a deprecated provider is
+  not resurrected as the self-provider last resort. `--provider gemini` still runs
+  and warns, so existing invocations keep working while they are migrated. Treat
+  Codex as the non-Claude reviewer.
 - Override by environment with `AGENT_LOOPS_LLM_PROVIDER` or `SPECIALIST_REVIEW_PROVIDER`.
 - Claude defaults to the current `sonnet` alias, and Codex defaults to
   `gpt-5.6-sol`. Override provider models with `CLAUDE_MODEL`, `GEMINI_MODEL`,
@@ -339,6 +354,37 @@ Provider selection:
 - The script validates the review artifact shape before accepting it; invalid provider output is rejected and the next fallback is tried.
 - If both CLIs are unavailable or fail, use the fresh-context Codex fallback below.
 
+#### Usage Metrics
+
+Every provider invocation appends a row to a durable ledger outside the repository,
+so the record survives `.agents/reviews` cleanup and spans every repo the skill
+runs in. Rows carry tokens, cost, wall time, severity counts, verdict, and cycle.
+
+- Ledger: `~/.local/state/agent-loops/usage.jsonl`, overridable with
+  `AGENT_LOOPS_STATE_DIR` or `XDG_STATE_HOME`. `AGENT_LOOPS_METRICS=0` disables
+  recording.
+- Export `AGENT_LOOPS_SESSION=<session-key>` once per agent session, reusing the
+  same key as the `DEFERRED.md` session section so usage and deferred findings
+  line up. Rows without it land under `(unkeyed)`.
+- Query with `scripts/loop-metrics.py`:
+  ```bash
+  loop-metrics.py summary                 # totals for this session
+  loop-metrics.py list                    # turn-by-turn drill-down
+  loop-metrics.py list --all --since 7d   # recent history across sessions
+  loop-metrics.py sessions                # every recorded session
+  loop-metrics.py summary --json          # machine-readable
+  ```
+  Filters: `--session`, `--repo`, `--branch`, `--provider`, `--loop`, `--kind`,
+  `--since`, `--last`, `--all`.
+- When a loop ends, record what only the agent knows:
+  ```bash
+  loop-metrics.py close --loop code-review --cycles 2 \
+    --breaker-fired --breaker-reason "turn budget spent" --deferred-p2 3
+  ```
+- Costs are a floor, not an exact figure: Claude reports `total_cost_usd`, Codex
+  reports tokens only. A summary covering a provider that reports no cost prints
+  `$X.XX+`.
+
 #### Manual Fallback: Fresh-Context Codex
 
 If the bundled script cannot get a usable artifact from any scripted provider:
@@ -348,6 +394,7 @@ If the bundled script cannot get a usable artifact from any scripted provider:
    - `references/review-prompt.md`
    - `references/perspective-catalog.md`
    - the scoped diff
+   - the complete current contents of every scoped file
    - the prior review artifact, if this is a remediation cycle
 3. Require the reviewer to emit markdown that follows the `Review Output Format`
    documented later in this skill.
@@ -517,9 +564,13 @@ All default to diff scope via `--git`; for full module audits use the
 
 Provider selection:
 
-- Default is `auto`, which tries Claude first, keeps the current agent's own model
-  family last, and uses the remaining provider in between.
-- Override per run with `--provider auto|claude|gemini|codex`.
+- Default is `auto`, which tries Claude first and keeps the current agent's own
+  model family last.
+- Override per run with `--provider auto|claude|codex`.
+- **Gemini is deprecated.** `auto` never selects it, and a deprecated provider is
+  not resurrected as the self-provider last resort. `--provider gemini` still runs
+  and warns, so existing invocations keep working while they are migrated. Treat
+  Codex as the non-Claude reviewer.
 - Override by environment with `AGENT_LOOPS_LLM_PROVIDER` or `TEST_REVIEW_PROVIDER`.
 - Follow the per-atomic-change effort rule above. If the initial code review already
   used `xhigh`, use the provider default or `high` for every audit and re-audit.
@@ -784,6 +835,11 @@ diff-scoped audit, text gate, lint gate — applies unchanged in fast-track mode
 | P2 | Code quality, naming, documentation, minor edge cases | File issue, do not block |
 | P3 | Style preferences, optional improvements, future optimization | File issue, do not block |
 
+P0/P1 severity is evidence-gated. Each blocker must identify a concrete failing
+path, consumer, violated contract, or reproducible test, and document the attempt
+to falsify it. Risk without an identified consumer remains P2 until the consumer
+is found.
+
 ### The Loop
 
 ```
@@ -898,6 +954,12 @@ All review paths must produce this format. Parse it to determine your next actio
 
 **Files reviewed:** [list]
 **Iteration:** N of 3
+**Model:** [provider/model]
+**Effort:** [effort or provider default]
+**Base commit:** [resolved commit]
+**Head commit:** [resolved commit]
+**Path filter:** [reviewed path scope]
+**Finding dispositions:** [initial findings, or prior IDs marked fixed/still open/disputed]
 
 ### Findings
 
@@ -905,12 +967,16 @@ All review paths must produce this format. Parse it to determine your next actio
 **File:** `src/tunnel.rs:45-52`
 **Issue:** [what's wrong]
 **Impact:** [what happens if not fixed]
+**Evidence:** [failing path, consumer, violated contract, or reproducible test]
+**Falsification:** [attempt to disprove the finding and result]
 **Suggested fix:** [specific guidance, not just "fix this"]
 
 #### P1-001: [title]
 **File:** `src/auth.rs:23`
 **Issue:** [what's wrong]
 **Impact:** [what happens if not fixed]
+**Evidence:** [failing path, consumer, violated contract, or reproducible test]
+**Falsification:** [attempt to disprove the finding and result]
 **Suggested fix:** [specific guidance]
 
 #### P2-001: [title]
@@ -933,7 +999,11 @@ When fixing findings from the review artifact:
 - Do not introduce new functionality while remediating.
 - If a fix requires changing the approach significantly, note this in the remediation and let the next reviewer evaluate the full new approach on the next review cycle.
 - Each remediated finding should be annotated: `Fixed P0-001: [what was changed]`
-- **Scope remediation reviews to only the files you touched.** Pass `--prior-review "$REVIEW_FILE"` when using Claude, or provide the prior artifact when using a fallback reviewer, so the next review can verify fixes and check for regressions without re-reviewing already-approved code:
+- **Give remediation reviewers the full current context.** Scope the review to only
+  the files you touched, but provide the complete current contents of those files,
+  the scoped diff, and the previous artifact with every prior finding disposition.
+  The bundled script assembles all three when you pass
+  `--prior-review "$REVIEW_FILE"`; fallback reviewers must receive the same inputs:
   ```bash
   # Initial review — full scope
   REVIEW_FILE=$("$SKILL_DIR/scripts/specialist-review.sh" --git -- src/parser/ src/auth.rs)
@@ -1045,6 +1115,15 @@ A bad test shows up as an unclosed gap. A mirror test for behavior X means X is 
 | P0 | Critical gap or false confidence | Missing auth test, mirror test on security path, assertion that passes with implementation deleted |
 | P1 | Meaningful gap or fragile test | No error path test, happy-path-only, hardcoded port, timing-dependent assertion |
 | P2 | Coverage improvement or test hygiene | Missing edge case, poor naming, verbose setup that should be a helper |
+
+Every P0/P1 audit gap must cite a concrete behavior or consumer and a reproducible
+test that would expose the gap. The auditor must first try to falsify the gap using
+the complete source and existing tests. A hypothetical consumer that cannot be
+identified limits the gap to P2.
+
+Every accepted review and audit artifact records the actual model, effort, base and
+head commits, path filter, and finding dispositions. These fields are execution
+metadata, so the bundled scripts add them after provider output is accepted.
 
 ### Circuit Breaker
 
@@ -1239,6 +1318,41 @@ Deferred 3 P2 and 5 P3 fixes this turn. Session total: 9 (4 P2, 5 P3).
 Do not print a zero-count sentence when the turn added no deferred findings.
 The session total counts only the active session section, not findings carried from
 earlier sessions.
+
+#### Usage Totals
+
+At the end of every turn that ran `specialist-review` or `diff-test-audit`, report
+the session's loop usage alongside the deferred count. Run:
+
+```bash
+"$SKILL_DIR/scripts/loop-metrics.py" summary
+```
+
+Report it as one line per loop that ran, plus the session total:
+
+```text
+Loop usage this session: 4 review calls, 61,204 in / 18,330 out, $0.74, 3m12s.
+Code review 2 cycles (breaker clean), test audit 1 cycle.
+```
+
+Before reporting, close out each loop that finished so the cycle count and breaker
+state are in the ledger rather than only in the transcript:
+
+```bash
+"$SKILL_DIR/scripts/loop-metrics.py" close --loop code-review --cycles 2
+```
+
+Rules:
+
+- Report totals, not per-invocation rows. The turn-by-turn breakdown stays
+  available through `loop-metrics.py list` and is produced on request, not by
+  default.
+- Print the cost as the ledger prints it. A trailing `+` means a provider in the
+  total reported tokens but no cost, so the figure is a floor. Do not round the
+  `+` away or present a floor as exact.
+- Do not print a usage line when the turn ran no loops.
+- Never reconstruct these numbers from memory or from the transcript. Read them
+  from `loop-metrics.py`, which is the record.
 
 ### Session Wrap-Up
 

@@ -16,6 +16,7 @@ SYNTHESIZE_REVIEW = (
     REPO_ROOT / "skills/agent-loops/scripts/synthesize-review-artifacts.py"
 )
 VALIDATE_REVIEW = REPO_ROOT / "skills/agent-loops/scripts/validate-review-contract.py"
+ANNOTATE_REVIEW = REPO_ROOT / "skills/agent-loops/scripts/annotate-review-artifact.py"
 
 
 def _write_executable(path: Path, content: str) -> None:
@@ -633,7 +634,7 @@ echo "codex output" > "$out_file"
 
 
 @pytest.mark.unit
-def test_specialist_review_falls_back_to_gemini_when_claude_fails(
+def test_specialist_review_falls_back_to_codex_when_claude_fails(
     tmp_path: Path,
 ) -> None:
     repo = tmp_path / "repo"
@@ -654,7 +655,7 @@ def test_specialist_review_falls_back_to_gemini_when_claude_fails(
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     claude_log = tmp_path / "claude.log"
-    gemini_log = tmp_path / "gemini.log"
+    codex_log = tmp_path / "codex.log"
 
     _write_executable(
         fake_bin / "claude",
@@ -670,11 +671,19 @@ exit 1
 """,
     )
     _write_executable(
-        fake_bin / "gemini",
+        fake_bin / "codex",
         f"""#!/usr/bin/env bash
-echo "$@" > "{gemini_log}"
+echo "$@" > "{codex_log}"
+out_file=""
+prev=""
+for arg in "$@"; do
+  if [[ "$prev" == "-o" ]]; then
+    out_file="$arg"
+  fi
+  prev="$arg"
+done
 cat >/dev/null
-cat <<'EOF'
+cat <<'EOF' > "$out_file"
 ## Code Review: fallback review
 
 **Files reviewed:** [src/app.py]
@@ -696,11 +705,11 @@ EOF
     env["PATH"] = f"{fake_bin}:{env['PATH']}"
     env["PYTHONPATH"] = str(REPO_ROOT)
     # Pin self provider so the auto order is deterministic regardless of
-    # whichever CLI env markers leaked in from os.environ (CLAUDECODE,
-    # CODEX_THREAD_ID, GEMINI_CLI_*). With self=codex, the order becomes
-    # claude, gemini, codex — claude is tried first (fails as designed),
-    # gemini is the fallback (succeeds), matching this test's intent.
-    env["AGENT_LOOPS_SELF_PROVIDER"] = "codex"
+    # whichever CLI env markers leaked in from os.environ. A deprecated
+    # self-provider is not resurrected as the last resort, so the order is
+    # exactly claude then codex: claude is tried first (fails as designed) and
+    # codex is the fallback.
+    env["AGENT_LOOPS_SELF_PROVIDER"] = "gemini"
 
     result = _run(
         [
@@ -721,11 +730,9 @@ EOF
     assert "fallback review" in review_path.read_text(encoding="utf-8")
     assert "--print" in claude_log.read_text(encoding="utf-8")
 
-    gemini_args = gemini_log.read_text(encoding="utf-8")
-    assert "--approval-mode" in gemini_args
-    assert "plan" in gemini_args
-    assert "--output-format" in gemini_args
-    assert "text" in gemini_args
+    codex_args = codex_log.read_text(encoding="utf-8")
+    assert "exec" in codex_args
+    assert "read-only" in codex_args
 
 
 @pytest.mark.unit
@@ -762,10 +769,18 @@ printf '\\n'
 """,
     )
     _write_executable(
-        fake_bin / "gemini",
+        fake_bin / "codex",
         """#!/usr/bin/env bash
+out_file=""
+prev=""
+for arg in "$@"; do
+  if [[ "$prev" == "-o" ]]; then
+    out_file="$arg"
+  fi
+  prev="$arg"
+done
 cat >/dev/null
-cat <<'EOF'
+cat <<'EOF' > "$out_file"
 ## Code Review: fallback review
 
 **Files reviewed:** [src/app.py]
@@ -786,7 +801,7 @@ EOF
     env = os.environ.copy()
     env["PATH"] = f"{fake_bin}:{env['PATH']}"
     env["PYTHONPATH"] = str(REPO_ROOT)
-    env["AGENT_LOOPS_SELF_PROVIDER"] = "codex"
+    env["AGENT_LOOPS_SELF_PROVIDER"] = "gemini"
 
     result = _run(
         [
@@ -1129,10 +1144,18 @@ printf '\\n'
 """,
     )
     _write_executable(
-        fake_bin / "gemini",
+        fake_bin / "codex",
         """#!/usr/bin/env bash
+out_file=""
+prev=""
+for arg in "$@"; do
+  if [[ "$prev" == "-o" ]]; then
+    out_file="$arg"
+  fi
+  prev="$arg"
+done
 cat >/dev/null
-cat <<'EOF'
+cat <<'EOF' > "$out_file"
 ## Test Gap Report: feature
 
 **Module:** `module/feature.py`
@@ -1161,7 +1184,7 @@ EOF
 
     env = os.environ.copy()
     env["PATH"] = f"{fake_bin}:{env['PATH']}"
-    env["AGENT_LOOPS_SELF_PROVIDER"] = "codex"
+    env["AGENT_LOOPS_SELF_PROVIDER"] = "gemini"
 
     result = _run(
         [
@@ -1715,7 +1738,14 @@ EOF
     assert result.returncode == 0, result.stderr
     review_path = Path(result.stdout.strip())
     assert review_path.exists()
-    assert "codex review" in review_path.read_text(encoding="utf-8")
+    review_text = review_path.read_text(encoding="utf-8")
+    assert "codex review" in review_text
+    assert "**Model:** codex/gpt-5.6-sol" in review_text
+    assert "**Effort:** high" in review_text
+    assert "**Base commit:**" in review_text
+    assert "**Head commit:**" in review_text
+    assert "**Path filter:** src/app.py" in review_text
+    assert "**Finding dispositions:**" in review_text
     assert "Codex model: gpt-5.6-sol" in result.stderr
     assert "Codex effort override: high" in result.stderr
     assert "Gemini model override" not in result.stderr
@@ -1916,6 +1946,16 @@ EOF
     assert "Secondary Review (codex)" in review_text
     assert "- P2: 1 findings (file issues)" in review_text
     assert "- **Verdict:** PASS WITH ISSUES" in review_text
+    assert review_text.count("**Model:**") == 1
+    assert (
+        "**Model:** primary=gemini/(provider default), secondary=codex/gpt-review"
+        in review_text
+    )
+    assert "**Effort:** primary=(provider default), secondary=xhigh" in review_text
+    assert "**Base commit:**" in review_text
+    assert "**Head commit:**" in review_text
+    assert "**Path filter:** src/app.py" in review_text
+    assert "**Finding dispositions:**" in review_text
     assert "Secondary effort override: xhigh" in result.stderr
 
     raw_artifacts = {path.name for path in review_path.parent.glob("review-*.md")}
@@ -2179,7 +2219,14 @@ EOF
     assert result.returncode == 0, result.stderr
     report_path = Path(result.stdout.strip())
     assert report_path.exists()
-    assert "Test Gap Report: feature" in report_path.read_text(encoding="utf-8")
+    report_text = report_path.read_text(encoding="utf-8")
+    assert "Test Gap Report: feature" in report_text
+    assert "**Model:** codex/gpt-5.6-sol" in report_text
+    assert "**Effort:** low" in report_text
+    assert "**Base commit:**" in report_text
+    assert "**Head commit:**" in report_text
+    assert f"**Path filter:** {module_dir}" in report_text
+    assert "**Finding dispositions:**" in report_text
     assert "Codex model: gpt-5.6-sol" in result.stderr
     assert "Codex effort override: low" in result.stderr
     assert "Gemini model override" not in result.stderr
@@ -2320,6 +2367,16 @@ EOF
     assert "- Missing: 1" in report_text
     assert "- P1: 1" in report_text
     assert ":--------:" not in report_text
+    assert report_text.count("**Model:**") == 1
+    assert (
+        "**Model:** primary=gemini/(provider default), secondary=codex/gpt-audit"
+        in report_text
+    )
+    assert "**Effort:** primary=(provider default), secondary=low" in report_text
+    assert "**Base commit:**" in report_text
+    assert "**Head commit:**" in report_text
+    assert f"**Path filter:** {module_dir}" in report_text
+    assert "**Finding dispositions:**" in report_text
     assert "Secondary effort override: low" in result.stderr
 
     raw_artifacts = {path.name for path in report_path.parent.glob("test-audit-*.md")}
@@ -2955,6 +3012,370 @@ PY
     assert invalid_artifacts[0].read_bytes() == b"\xff\xfe"
 
 
+@pytest.mark.unit
+def test_code_review_contract_requires_evidence_and_falsification_for_blockers(
+    tmp_path: Path,
+) -> None:
+    artifact = tmp_path / "review.md"
+    artifact.write_text(
+        """## Code Review: evidence gate
+
+**Files reviewed:** src/app.py
+**Iteration:** 1 of 3
+
+### Findings
+
+#### P1-001: concrete regression
+**File:** `src/app.py:1`
+**Perspective:** Correctness
+**Issue:** The changed return value violates the caller contract.
+**Impact:** The caller rejects the value.
+**Suggested fix:** Restore the contracted value.
+
+### Summary
+- P0: 0 findings (MUST fix)
+- P1: 1 findings (MUST fix)
+- P2: 0 findings (file issues)
+- P3: 0 findings (file issues)
+- **Verdict:** BLOCKED
+""",
+        encoding="utf-8",
+    )
+
+    rejected = _run(
+        [sys.executable, str(VALIDATE_REVIEW), "code-review", str(artifact)],
+        tmp_path,
+        os.environ.copy(),
+    )
+    assert rejected.returncode == 1
+    assert "missing concrete '**Evidence:**'" in rejected.stderr
+
+    artifact.write_text(
+        artifact.read_text(encoding="utf-8").replace(
+            "**Suggested fix:**",
+            "**Evidence:**\n"
+            "**Falsification:** the next field must not satisfy evidence.\n"
+            "**Suggested fix:**",
+        ),
+        encoding="utf-8",
+    )
+    blank_evidence = _run(
+        [sys.executable, str(VALIDATE_REVIEW), "code-review", str(artifact)],
+        tmp_path,
+        os.environ.copy(),
+    )
+    assert blank_evidence.returncode == 1
+    assert "missing concrete '**Evidence:**'" in blank_evidence.stderr
+
+    artifact.write_text(
+        artifact.read_text(encoding="utf-8")
+        .replace(
+            "**Evidence:**\n", "**Evidence:** `consumer.py:8` rejects the new value.\n"
+        )
+        .replace(
+            "**Falsification:** the next field must not satisfy evidence.\n",
+            "**Falsification:**\n",
+        ),
+        encoding="utf-8",
+    )
+    blank_falsification = _run(
+        [sys.executable, str(VALIDATE_REVIEW), "code-review", str(artifact)],
+        tmp_path,
+        os.environ.copy(),
+    )
+    assert blank_falsification.returncode == 1
+    assert "missing a '**Falsification:**' result" in blank_falsification.stderr
+
+    artifact.write_text(
+        artifact.read_text(encoding="utf-8").replace(
+            "**Falsification:**\n",
+            "**Falsification:** Checked the only caller and reproduced the rejection.\n",
+        ),
+        encoding="utf-8",
+    )
+    accepted = _run(
+        [sys.executable, str(VALIDATE_REVIEW), "code-review", str(artifact)],
+        tmp_path,
+        os.environ.copy(),
+    )
+    assert accepted.returncode == 0, accepted.stderr
+
+
+@pytest.mark.unit
+def test_remediation_review_prompt_includes_complete_files_diff_and_prior_disposition(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _run(["git", "init"], repo, os.environ.copy())
+    _run(["git", "config", "user.email", "test@example.com"], repo, os.environ.copy())
+    _run(["git", "config", "user.name", "Test User"], repo, os.environ.copy())
+
+    source = repo / "src/app.py"
+    source.parent.mkdir()
+    source.write_text("VALUE = 'before'\n", encoding="utf-8")
+    _run(["git", "add", "src/app.py"], repo, os.environ.copy())
+    _run(["git", "commit", "-m", "init"], repo, os.environ.copy())
+    source.write_text("VALUE = 'complete current file'\n", encoding="utf-8")
+
+    prior = repo / "prior.md"
+    prior.write_text(
+        """## Code Review: prior
+
+**Files reviewed:** src/app.py
+**Iteration:** 1 of 3
+**Finding dispositions:** initial review: P1-001 new
+
+### Findings
+_No findings._
+
+### Summary
+- P0: 0 findings (MUST fix)
+- P1: 0 findings (MUST fix)
+- P2: 0 findings (file issues)
+- P3: 0 findings (file issues)
+- **Verdict:** CLEAN
+""",
+        encoding="utf-8",
+    )
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    prompt_log = tmp_path / "prompt.md"
+    _write_executable(
+        fake_bin / "gemini",
+        f"""#!/usr/bin/env bash
+cat > "{prompt_log}"
+cat <<'EOF'
+## Code Review: remediation
+
+**Files reviewed:** src/app.py
+**Iteration:** 2 of 3
+**Finding dispositions:** P1-001 fixed
+
+### Findings
+_No findings._
+
+### Summary
+- P0: 0 findings (MUST fix)
+- P1: 0 findings (MUST fix)
+- P2: 0 findings (file issues)
+- P3: 0 findings (file issues)
+- **Verdict:** CLEAN
+EOF
+""",
+    )
+
+    env = os.environ.copy()
+    env["PATH"] = f"{fake_bin}:{env['PATH']}"
+    result = _run(
+        [
+            str(SPECIALIST_REVIEW),
+            "--provider",
+            "gemini",
+            "--git",
+            "--prior-review",
+            str(prior),
+            "--output",
+            str(repo / ".agents/reviews"),
+            "--",
+            "src/app.py",
+        ],
+        repo,
+        env,
+    )
+
+    assert result.returncode == 0, result.stderr
+    prompt = prompt_log.read_text(encoding="utf-8")
+    assert "## CURRENT FILES (COMPLETE POST-CHANGE STATE)" in prompt
+    assert "VALUE = 'complete current file'" in prompt
+    assert "diff --git" in prompt
+    assert "**Finding dispositions:** initial review: P1-001 new" in prompt
+    assert "Do not report missing tests or test coverage" in prompt
+    assert "try to disprove it" in prompt
+
+    artifact = Path(result.stdout.strip()).read_text(encoding="utf-8")
+    assert "**Finding dispositions:** P1-001 fixed" in artifact
+
+
+@pytest.mark.unit
+def test_annotator_rejects_artifact_without_metadata_anchor(tmp_path: Path) -> None:
+    artifact = tmp_path / "review.md"
+    artifact.write_text("## Code Review: missing iteration\n", encoding="utf-8")
+
+    result = _run(
+        [
+            sys.executable,
+            str(ANNOTATE_REVIEW),
+            "code-review",
+            str(artifact),
+            "--model",
+            "claude/sonnet",
+            "--effort",
+            "high",
+            "--base",
+            "base-sha",
+            "--head",
+            "head-sha",
+            "--path-filter",
+            "src/app.py",
+            "--dispositions",
+            "initial review",
+        ],
+        tmp_path,
+        os.environ.copy(),
+    )
+
+    assert result.returncode == 1
+    assert "metadata anchor is missing" in result.stderr
+
+
+@pytest.mark.unit
+def test_test_audit_contract_requires_evidence_and_falsification_for_blockers(
+    tmp_path: Path,
+) -> None:
+    artifact = tmp_path / "audit.md"
+    artifact.write_text(
+        """## Test Gap Report: evidence gate
+
+**Module:** `src/app.py`
+**Tests:** `tests/test_app.py`
+**Mode:** diff
+
+### Behavior Inventory
+
+| Behavior | Coverage | Evidence |
+|----------|----------|----------|
+| changed error path | Missing | no failure assertion |
+
+### Prioritized Gaps
+
+#### P1-001: missing error-path assertion
+**Behavior:** changed error path
+**Status:** Missing
+**Why it matters:** The changed failure contract is not verified.
+**Suggested test approach:** Trigger the error and assert the contract.
+
+### Summary
+- Covered: 0
+- Shallow: 0
+- Missing: 1
+- P0: 0
+- P1: 1
+- P2: 0
+""",
+        encoding="utf-8",
+    )
+
+    rejected = _run(
+        [sys.executable, str(VALIDATE_REVIEW), "test-audit", str(artifact)],
+        tmp_path,
+        os.environ.copy(),
+    )
+    assert rejected.returncode == 1
+    assert "missing concrete '**Evidence:**'" in rejected.stderr
+
+    artifact.write_text(
+        artifact.read_text(encoding="utf-8").replace(
+            "**Suggested test approach:**",
+            "**Evidence:** `test_error_contract` reproduces the uncovered path.\n"
+            "**Falsification:**\n"
+            "**Suggested test approach:**",
+        ),
+        encoding="utf-8",
+    )
+    blank_falsification = _run(
+        [sys.executable, str(VALIDATE_REVIEW), "test-audit", str(artifact)],
+        tmp_path,
+        os.environ.copy(),
+    )
+    assert blank_falsification.returncode == 1
+    assert "missing a '**Falsification:**' result" in blank_falsification.stderr
+
+    artifact.write_text(
+        artifact.read_text(encoding="utf-8").replace(
+            "**Falsification:**\n",
+            "**Falsification:** Existing tests do not trigger the new branch.\n",
+        ),
+        encoding="utf-8",
+    )
+    accepted = _run(
+        [sys.executable, str(VALIDATE_REVIEW), "test-audit", str(artifact)],
+        tmp_path,
+        os.environ.copy(),
+    )
+    assert accepted.returncode == 0, accepted.stderr
+
+
+@pytest.mark.unit
+def test_specialist_review_diff_file_uses_complete_files_fallback(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _run(["git", "init"], repo, os.environ.copy())
+
+    diff_file = repo / "change.diff"
+    diff_file.write_text(
+        """diff --git a/src/app.py b/src/app.py
+--- a/src/app.py
++++ b/src/app.py
+@@ -1 +1 @@
+-VALUE = 'before'
++VALUE = 'after'
+""",
+        encoding="utf-8",
+    )
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    prompt_log = tmp_path / "diff-file-prompt.md"
+    _write_executable(
+        fake_bin / "gemini",
+        f"""#!/usr/bin/env bash
+cat > "{prompt_log}"
+cat <<'EOF'
+## Code Review: diff file
+
+**Files reviewed:** src/app.py
+**Iteration:** 1 of 3
+
+### Findings
+_No findings._
+
+### Summary
+- P0: 0 findings (MUST fix)
+- P1: 0 findings (MUST fix)
+- P2: 0 findings (file issues)
+- P3: 0 findings (file issues)
+- **Verdict:** CLEAN
+EOF
+""",
+    )
+
+    env = os.environ.copy()
+    env["PATH"] = f"{fake_bin}:{env['PATH']}"
+    result = _run(
+        [
+            str(SPECIALIST_REVIEW),
+            "--provider",
+            "gemini",
+            str(diff_file),
+            "--output",
+            str(repo / ".agents/reviews"),
+        ],
+        repo,
+        env,
+    )
+
+    assert result.returncode == 0, result.stderr
+    prompt = prompt_log.read_text(encoding="utf-8")
+    assert (
+        "_Complete current files unavailable for this non-git diff source._" in prompt
+    )
+    artifact = Path(result.stdout.strip()).read_text(encoding="utf-8")
+    assert f"**Base commit:** (external diff source: {diff_file})" in artifact
+
+
 def _run_claude_provider_capturing_args(
     tmp_path: Path,
     env_overrides: dict[str, str | None],
@@ -3049,3 +3470,47 @@ def test_review_provider_run_safe_mode_can_be_disabled(tmp_path: Path) -> None:
     assert "--safe-mode" not in argv
     assert "--bare" not in argv
     assert "--tools" in argv
+
+
+@pytest.mark.unit
+def test_auto_ordering_never_selects_the_deprecated_provider(tmp_path: Path) -> None:
+    """Gemini is deprecated: auto must not reach for it, whoever `self` is."""
+    env = os.environ.copy()
+    for self_provider in ("", "claude", "codex", "gemini"):
+        result = _run_provider_helper(
+            f"review_provider_candidates auto '{self_provider}'", tmp_path, env
+        )
+        assert result.returncode == 0, result.stderr
+        order = result.stdout.split()
+        assert "gemini" not in order, f"self={self_provider!r} produced {order}"
+
+
+@pytest.mark.unit
+def test_auto_ordering_keeps_claude_first_and_self_last(tmp_path: Path) -> None:
+    env = os.environ.copy()
+    assert _run_provider_helper(
+        "review_provider_candidates auto codex", tmp_path, env
+    ).stdout.split() == ["claude", "codex"]
+    assert _run_provider_helper(
+        "review_provider_candidates auto claude", tmp_path, env
+    ).stdout.split() == ["codex", "claude"]
+
+
+@pytest.mark.unit
+def test_explicit_gemini_still_resolves_but_warns(tmp_path: Path) -> None:
+    """Deprecated, not removed: existing invocations keep working."""
+    result = _run_provider_helper(
+        "review_provider_candidates gemini ''", tmp_path, os.environ.copy()
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.split() == ["gemini"]
+    assert "deprecated" in result.stderr.lower()
+
+
+@pytest.mark.unit
+def test_unsupported_provider_error_no_longer_advertises_gemini(tmp_path: Path) -> None:
+    result = _run_provider_helper(
+        "review_provider_candidates bogus ''", tmp_path, os.environ.copy()
+    )
+    assert result.returncode != 0
+    assert "Use auto, claude, or codex" in result.stderr

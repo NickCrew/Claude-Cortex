@@ -43,6 +43,8 @@ behavioral changes in diff._` and a Behavior Inventory reflecting that.
 5. **Use only these severities for gaps:** `P0`, `P1`, `P2`.
 6. **Do not output analysis notes outside the required format.**
 7. **Do not prepend status text.** Do not emit MCP notes, tool status, fences, or any text before the first heading.
+8. **Evidence threshold for blockers.** Every P0 or P1 must cite a concrete changed behavior and a reproducible test that would fail or expose the gap. Hypothetical downstream risk with no identified consumer is P2 at most.
+9. **Falsify blockers first.** Before publishing each proposed P0 or P1, try to disprove it using the diff, complete current source, and existing tests. Publish it only when the gap survives that check.
 
 ## TESTING STANDARDS
 
@@ -86,6 +88,11 @@ but remember: **only behaviors from "THE DIFF" are in scope**.
    - P1: Reliability risk, missing error handling, meaningful edge case introduced by the diff
    - P2: Completeness improvement for this diff's changes
 
+   Before assigning P0 or P1, try to find an existing test that closes the gap and
+   try to show that the claimed failure cannot occur. If the claim survives, cite
+   the exact changed path and the test that would reproduce it. If no concrete
+   consumer or failure path can be found, use P2 at most.
+
 4. **Do not report gaps for pre-existing untested code.** Those are out of
    scope for this audit mode. A module audit (via the `test-review` skill) is
    the right tool for that.
@@ -115,12 +122,16 @@ Behaviors introduced or modified by this diff:
 **Behavior:** [diff-introduced behavior description]
 **Status:** Missing / Shallow
 **Why it matters:** [risk specific to this change]
+**Evidence:** [changed path or consumer and the reproducible failing test]
+**Falsification:** [existing coverage or code path checked, and why it did not disprove the gap]
 **Suggested test approach:** [how to test it]
 
 #### P1-001: [title]
 **Behavior:** [diff-introduced behavior description]
 **Status:** Missing / Shallow
 **Why it matters:** [risk specific to this change]
+**Evidence:** [changed path or consumer and the reproducible failing test]
+**Falsification:** [existing coverage or code path checked, and why it did not disprove the gap]
 **Suggested test approach:** [how to test it]
 
 #### P2-001: [title]
@@ -144,6 +155,7 @@ Additional rules:
 - If there are no gaps, still include `### Prioritized Gaps`, then write `_No prioritized gaps._`
 - Number gaps separately within each severity (`P1-001`, `P1-002`, etc.)
 - A shallow test must still appear in `### Prioritized Gaps`
+- Every P0/P1 must include both `Evidence` and `Falsification`
 - Do not include any sections other than `## Test Gap Report`, `### Behavior Inventory`, `### Prioritized Gaps`, and `### Summary`
 - Do not include overall prose introductions before the required sections
 - Copy the section headings exactly as written above

@@ -3,6 +3,9 @@
 # review-provider.sh — Shared provider helpers for agent-loops review scripts.
 #
 # Source this file from specialist-review.sh and diff-test-audit.sh.
+#
+# Providers: claude and codex are supported. gemini is DEPRECATED: it is
+# never selected by `auto` and warns when requested explicitly.
 
 review_provider_detect_self() {
   local self_provider="${AGENT_LOOPS_SELF_PROVIDER:-}"
@@ -37,10 +40,25 @@ review_provider_detect_self() {
   echo ""
 }
 
+# Gemini is deprecated in agent-loops: it is never chosen by `auto`, and an
+# explicit --provider gemini still runs but warns. Remove the provider branch
+# entirely once nothing depends on it.
+review_provider_is_deprecated() {
+  [[ "$1" == "gemini" ]]
+}
+
+review_provider_warn_deprecated() {
+  local provider="$1"
+
+  if review_provider_is_deprecated "$provider"; then
+    echo "Warning: provider '$provider' is deprecated in agent-loops and will be removed. Use claude or codex." >&2
+  fi
+}
+
 review_provider_candidates() {
   local requested="${1:-auto}"
   local self_provider="${2:-}"
-  local -a default_order=(claude gemini codex)
+  local -a default_order=(claude codex)
   local provider
 
   case "$requested" in
@@ -50,15 +68,20 @@ review_provider_candidates() {
           printf '%s\n' "$provider"
         fi
       done
-      if [[ -n "$self_provider" ]]; then
+      # A deprecated self-provider is not resurrected as the last resort.
+      if [[ -n "$self_provider" ]] && ! review_provider_is_deprecated "$self_provider"; then
         printf '%s\n' "$self_provider"
       fi
       ;;
-    claude | gemini | codex)
+    gemini)
+      review_provider_warn_deprecated "$requested"
+      printf '%s\n' "$requested"
+      ;;
+    claude | codex)
       printf '%s\n' "$requested"
       ;;
     *)
-      echo "Error: Unsupported provider '$requested'. Use auto, claude, gemini, or codex." >&2
+      echo "Error: Unsupported provider '$requested'. Use auto, claude, or codex (gemini is deprecated)." >&2
       return 1
       ;;
   esac
@@ -210,6 +233,8 @@ review_provider_run() {
   local timeout_seconds="$5"
   local model_override="${6:-}"
   local effort_override="${7:-}"
+  # Optional: raw provider stdout carrying token usage, for loop-metrics.
+  local usage_file="${8:-}"
 
   case "$provider" in
     claude)
@@ -264,6 +289,13 @@ review_provider_run() {
         claude_cmd+=(--effort "$effort")
       fi
 
+      # --output-format json wraps the review in an envelope that also carries
+      # usage and total_cost_usd. The review is unwrapped back out below, so the
+      # artifact on disk is unchanged.
+      if [[ -n "$usage_file" ]]; then
+        claude_cmd+=(--output-format json)
+      fi
+
       echo "Claude command: ${claude_cmd[*]}" >&2
       echo "Prompt size: $(wc -c <"$prompt_file" | tr -d ' ') bytes" >&2
 
@@ -272,6 +304,31 @@ review_provider_run() {
       timeout "$timeout_seconds" "${claude_cmd[@]}" \
         <"$prompt_file" >"$output_file" 2> >(tee "$stderr_log" >&2)
       local claude_exit=$?
+
+      # Split the envelope: usage to the metrics sidecar, review text back into
+      # the artifact. A payload that is not the JSON envelope (an older stub, or
+      # a run without usage capture) passes through untouched.
+      if [[ -n "$usage_file" && -s "$output_file" ]]; then
+        if python3 - "$output_file" "$usage_file" <<'PYEOF'; then
+import json, sys, shutil
+
+artifact, usage = sys.argv[1], sys.argv[2]
+raw = open(artifact, encoding="utf-8", errors="replace").read()
+try:
+    payload = json.loads(raw)
+except ValueError:
+    sys.exit(1)
+if not isinstance(payload, dict) or "result" not in payload:
+    sys.exit(1)
+shutil.copyfile(artifact, usage)
+open(artifact, "w", encoding="utf-8").write(payload["result"])
+PYEOF
+          :
+        else
+          echo "Note: Claude output was not a JSON envelope; usage not captured." >&2
+          : >"$usage_file"
+        fi
+      fi
 
       # Detect auth failures that slip past the pre-flight check.
       # Claude sometimes exits 0 but writes "Not logged in" to output
@@ -286,6 +343,8 @@ review_provider_run() {
       return "$claude_exit"
       ;;
     gemini)
+      review_provider_warn_deprecated gemini
+
       local -a cmd
       cmd=(gemini --prompt "" --output-format text --approval-mode plan
         --allowed-mcp-server-names _none_
@@ -316,6 +375,11 @@ review_provider_run() {
       if [[ -n "$effort" ]]; then
         cmd+=(-c "model_reasoning_effort=\"$effort\"")
       fi
+      if [[ -n "$usage_file" ]]; then
+        # Codex already writes the artifact via -o, so stdout is free to carry
+        # the JSONL event stream whose turn.completed event holds usage.
+        cmd+=(--json)
+      fi
       cmd+=(-s read-only -o "$output_file" -)
 
       # Clear parent session env vars so the nested codex exec doesn't
@@ -325,8 +389,13 @@ review_provider_run() {
 
       echo "Codex command: ${cmd[*]}" >&2
 
-      timeout "$timeout_seconds" "${cmd[@]}" \
-        <"$prompt_file" >/dev/null 2>"$stderr_log"
+      if [[ -n "$usage_file" ]]; then
+        timeout "$timeout_seconds" "${cmd[@]}" \
+          <"$prompt_file" >"$usage_file" 2>"$stderr_log"
+      else
+        timeout "$timeout_seconds" "${cmd[@]}" \
+          <"$prompt_file" >/dev/null 2>"$stderr_log"
+      fi
       ;;
     *)
       echo "Error: Unsupported provider '$provider'." >&2

@@ -11,7 +11,7 @@
 #   --git [base-ref]       Diff against base-ref (default: HEAD~1)
 #   --output <dir>         Output directory (default: .cortex/reviews)
 #   --prior-review <file>  Include previous review output for continuity across cycles
-#   --provider <name>      auto (default), claude, gemini, or codex
+#   --provider <name>      auto (default), claude, or codex (gemini: deprecated)
 #   --jumbo                Bypass the diff-size guard for a single run. Use only
 #                          after the default abort forced you to consider splitting
 #                          and you determined the change cannot be decomposed.
@@ -38,7 +38,7 @@
 #   Prints the output file path to stdout on success.
 #
 # Environment:
-#   AGENT_LOOPS_LLM_PROVIDER          Default provider: auto|claude|gemini|codex
+#   AGENT_LOOPS_LLM_PROVIDER          Default provider: auto|claude|codex
 #   SPECIALIST_REVIEW_PROVIDER        Override provider for this script only
 #   CLAUDE_MODEL                      Claude model override (default: sonnet)
 #   GEMINI_MODEL                      Gemini model override
@@ -62,6 +62,8 @@ source "$SCRIPT_DIR/review-provider.sh"
 PROMPT_TEMPLATE="$SKILL_DIR/references/review-prompt.md"
 PERSPECTIVE_CATALOG="$SKILL_DIR/references/perspective-catalog.md"
 VALIDATOR="$SCRIPT_DIR/validate-review-contract.py"
+ANNOTATOR="$SCRIPT_DIR/annotate-review-artifact.py"
+METRICS="$SCRIPT_DIR/loop-metrics.py"
 
 # Find repo root from caller's CWD (not SKILL_DIR, which follows symlinks
 # to the skill's physical location — likely a different repo).
@@ -122,7 +124,7 @@ while [[ $# -gt 0 ]]; do
     shift
     REQUESTED_PROVIDER="${1:-}"
     if [[ -z "$REQUESTED_PROVIDER" ]]; then
-      echo "Error: --provider requires auto, claude, gemini, or codex" >&2
+      echo "Error: --provider requires auto, claude, or codex (gemini is deprecated)" >&2
       exit 1
     fi
     shift
@@ -172,8 +174,10 @@ fi
 
 DIFF_FILE=$(mktemp /tmp/specialist-review-diff.XXXXXX)
 PROMPT_FILE=$(mktemp /tmp/specialist-review-prompt.XXXXXX)
+CURRENT_FILES_FILE=$(mktemp /tmp/specialist-review-current.XXXXXX)
+USAGE_FILE=$(mktemp /tmp/specialist-review-usage.XXXXXX)
 _HEARTBEAT_PID=""
-trap '[[ -n "$_HEARTBEAT_PID" ]] && kill "$_HEARTBEAT_PID" 2>/dev/null; rm -f "$DIFF_FILE" "$PROMPT_FILE"' EXIT
+trap '[[ -n "$_HEARTBEAT_PID" ]] && kill "$_HEARTBEAT_PID" 2>/dev/null; rm -f "$DIFF_FILE" "$PROMPT_FILE" "$CURRENT_FILES_FILE" "$USAGE_FILE"' EXIT
 
 if [[ "$DIFF_SOURCE" == "--git" ]]; then
   # Capture ALL changes vs base-ref: committed + staged + unstaged.
@@ -221,6 +225,57 @@ fi
 if [[ ! -s "$DIFF_FILE" ]]; then
   echo "Error: Diff is empty. Nothing to review." >&2
   exit 1
+fi
+
+# Include the complete post-change state of every file in the scoped Git diff.
+# This is especially important on remediation cycles, where a patch fragment and
+# prior artifact are not enough to verify the fix in its current context.
+if [[ "$DIFF_SOURCE" == "--git" ]]; then
+  CURRENT_PATHS=()
+  NAME_ONLY_ARGS=("$BASE_REF")
+  if [[ ${#PATH_FILTERS[@]} -gt 0 ]]; then
+    NAME_ONLY_ARGS+=(-- "${PATH_FILTERS[@]}")
+  fi
+  _current_tracked_paths() {
+    if git diff --name-only -z "${NAME_ONLY_ARGS[@]}" 2>/dev/null; then
+      return 0
+    fi
+    if [[ ${#PATH_FILTERS[@]} -gt 0 ]]; then
+      git diff --name-only -z HEAD -- "${PATH_FILTERS[@]}" 2>/dev/null || \
+        git diff --name-only -z -- "${PATH_FILTERS[@]}" 2>/dev/null || true
+    else
+      git diff --name-only -z HEAD 2>/dev/null || \
+        git diff --name-only -z 2>/dev/null || true
+    fi
+  }
+  while IFS= read -r -d '' current_path; do
+    CURRENT_PATHS+=("$current_path")
+  done < <(_current_tracked_paths)
+
+  UNTRACKED_CURRENT_ARGS=(--others --exclude-standard -z)
+  if [[ ${#PATH_FILTERS[@]} -gt 0 ]]; then
+    UNTRACKED_CURRENT_ARGS+=(-- "${PATH_FILTERS[@]}")
+  fi
+  while IFS= read -r -d '' current_path; do
+    CURRENT_PATHS+=("$current_path")
+  done < <(git ls-files "${UNTRACKED_CURRENT_ARGS[@]}" 2>/dev/null || true)
+
+  if [[ ${#CURRENT_PATHS[@]} -gt 0 ]]; then
+    printf '%s\n' "${CURRENT_PATHS[@]}" | awk '!seen[$0]++' | while IFS= read -r current_path; do
+      [[ -f "$REPO_ROOT/$current_path" ]] || continue
+      printf '### FILE: %s\n\n```text\n' "$current_path" >>"$CURRENT_FILES_FILE"
+      if [[ ! -s "$REPO_ROOT/$current_path" ]] || LC_ALL=C grep -Iq . "$REPO_ROOT/$current_path"; then
+        cat "$REPO_ROOT/$current_path" >>"$CURRENT_FILES_FILE"
+      else
+        printf '[binary file omitted]\n' >>"$CURRENT_FILES_FILE"
+      fi
+      printf '\n```\n\n' >>"$CURRENT_FILES_FILE"
+    done
+  fi
+fi
+
+if [[ ! -s "$CURRENT_FILES_FILE" ]]; then
+  printf '%s\n' '_Complete current files unavailable for this non-git diff source._' >"$CURRENT_FILES_FILE"
 fi
 
 # --- Prepare output ---
@@ -299,7 +354,8 @@ EOF
   fi
 fi
 
-# Inline the perspective catalog, diff, and prior review into the prompt
+# Inline the perspective catalog, complete current files, scoped diff, and prior
+# review into the prompt.
 python3 -c "
 import sys
 with open(sys.argv[1], 'r') as f:
@@ -308,21 +364,24 @@ with open(sys.argv[2], 'r') as f:
     catalog = f.read()
 with open(sys.argv[3], 'r') as f:
     diff = f.read()
+with open(sys.argv[6], 'r') as f:
+    current_files = f.read()
 prior = '_No prior review — this is the first review cycle._'
 if len(sys.argv) > 5 and sys.argv[5]:
     with open(sys.argv[5], 'r') as f:
         prior = f.read()
 result = template.replace('{{PERSPECTIVE_CATALOG}}', catalog) \
                  .replace('{{DIFF_CONTENT}}', diff) \
+                 .replace('{{CURRENT_FILES}}', current_files) \
                  .replace('{{PRIOR_REVIEW}}', prior)
 with open(sys.argv[4], 'w') as f:
     f.write(result)
-" "$PROMPT_TEMPLATE" "$PERSPECTIVE_CATALOG" "$DIFF_FILE" "$PROMPT_FILE" "$PRIOR_REVIEW_FILE"
+" "$PROMPT_TEMPLATE" "$PERSPECTIVE_CATALOG" "$DIFF_FILE" "$PROMPT_FILE" "$PRIOR_REVIEW_FILE" "$CURRENT_FILES_FILE"
 
 # --- Invoke provider CLI ---
 
 # Environment variables:
-#   AGENT_LOOPS_LLM_PROVIDER   — Default provider selection: auto|claude|gemini|codex
+#   AGENT_LOOPS_LLM_PROVIDER   — Default provider selection: auto|claude|codex
 #   AGENT_LOOPS_SELF_PROVIDER  — Current agent provider for self-last auto ordering
 #                                 (auto-detects Codex/Gemini/Claude when session markers exist)
 #   SPECIALIST_REVIEW_PROVIDER — Override provider selection for this script only
@@ -386,6 +445,74 @@ if ! command -v python3 >/dev/null 2>&1; then
   echo "Error: python3 is required for review artifact validation and synthesis." >&2
   exit 1
 fi
+
+HEAD_COMMIT="$(git rev-parse HEAD 2>/dev/null || printf '%s' '(not available)')"
+if [[ "$DIFF_SOURCE" == "--git" ]]; then
+  BASE_COMMIT="$(git rev-parse "${BASE_REF}^{commit}" 2>/dev/null || printf '%s' "$BASE_REF (unresolved)")"
+else
+  BASE_COMMIT="(external diff source: $DIFF_SOURCE)"
+fi
+if [[ ${#PATH_FILTERS[@]} -gt 0 ]]; then
+  PATH_FILTER_LABEL="${PATH_FILTERS[*]}"
+else
+  PATH_FILTER_LABEL="(unscoped)"
+fi
+if [[ -n "$PRIOR_REVIEW_FILE" ]]; then
+  DISPOSITION_LABEL="remediation review against $PRIOR_REVIEW_FILE; current dispositions are in Findings"
+else
+  DISPOSITION_LABEL="initial review; all reported findings are new"
+fi
+
+# Append one row to the durable usage ledger. Never fail the review over
+# bookkeeping: a broken or absent metrics script is not a review failure.
+_record_loop_metrics() {
+  local status="$1"
+  local provider="$2"
+  local artifact="${3:-}"
+  local role="${4:-primary}"
+
+  [[ "${AGENT_LOOPS_METRICS:-1}" == "0" ]] && return 0
+  [[ -f "$METRICS" ]] || return 0
+
+  local -a metric_args=(python3 "$METRICS" record
+    --loop code-review
+    --role "$role"
+    --provider "$provider"
+    --status "$status"
+    --duration "${ELAPSED:-0}"
+    --prompt-bytes "${PROMPT_SIZE:-0}"
+  )
+  local model effort
+  model="$(review_provider_model "$provider" "")"
+  effort="$(review_provider_effort "$provider" "")"
+  [[ -n "$model" ]] && metric_args+=(--model "$model")
+  [[ -n "$effort" ]] && metric_args+=(--effort "$effort")
+  [[ -s "$USAGE_FILE" ]] && metric_args+=(--usage-file "$USAGE_FILE")
+  [[ -n "$artifact" && -f "$artifact" ]] && metric_args+=(--artifact "$artifact")
+
+  "${metric_args[@]}" >/dev/null 2>&1 || true
+}
+
+_annotate_review_artifact() {
+  local artifact="$1"
+  local provider="$2"
+  local model_override="${3:-}"
+  local effort_override="${4:-}"
+  local model effort dispositions
+  model="$(review_provider_model "$provider" "$model_override")"
+  effort="$(review_provider_effort "$provider" "$effort_override")"
+  dispositions="$(sed -n 's/^\*\*Finding dispositions:\*\*[[:space:]]*//p' "$artifact" | head -1)"
+  [[ -n "$model" ]] || model="(provider default)"
+  [[ -n "$effort" ]] || effort="(provider default)"
+  [[ -n "$dispositions" ]] || dispositions="$DISPOSITION_LABEL"
+  python3 "$ANNOTATOR" code-review "$artifact" \
+    --model "$provider/$model" \
+    --effort "$effort" \
+    --base "$BASE_COMMIT" \
+    --head "$HEAD_COMMIT" \
+    --path-filter "$PATH_FILTER_LABEL" \
+    --dispositions "$dispositions"
+}
 
 if [[ -n "$SECONDARY_PROVIDER" && "$SECONDARY_PROVIDER" != "none" && "$SECONDARY_PROVIDER" != "off" && "$SECONDARY_PROVIDER" != "0" ]]; then
   if ! review_provider_is_available "$SECONDARY_PROVIDER"; then
@@ -458,6 +585,7 @@ _run_secondary_review() {
   local secondary_stderr="$OUTPUT_DIR/review-$TIMESTAMP.secondary-$SECONDARY_PROVIDER.stderr.log"
   local secondary_timeout
   local files_reviewed="(see primary artifact)"
+  local primary_model primary_effort secondary_model secondary_effort
 
   if [[ ${#PATH_FILTERS[@]} -gt 0 ]]; then
     files_reviewed="${PATH_FILTERS[*]}"
@@ -476,11 +604,16 @@ _run_secondary_review() {
   rm -f "$secondary_artifact"
   START_TIME=$(date +%s)
   _heartbeat_start "Secondary $(review_provider_display_name "$SECONDARY_PROVIDER")" "$START_TIME"
-  if review_provider_run "$SECONDARY_PROVIDER" "$PROMPT_FILE" "$secondary_artifact" "$secondary_stderr" "$secondary_timeout" "$SECONDARY_MODEL" "$SECONDARY_EFFORT"; then
+  : >"$USAGE_FILE"
+  if review_provider_run "$SECONDARY_PROVIDER" "$PROMPT_FILE" "$secondary_artifact" "$secondary_stderr" "$secondary_timeout" "$SECONDARY_MODEL" "$SECONDARY_EFFORT" "$USAGE_FILE"; then
     _heartbeat_stop
+    ELAPSED=$(($(date +%s) - START_TIME))
+    _record_loop_metrics ok "$SECONDARY_PROVIDER" "$secondary_artifact" secondary
   else
     local secondary_exit=$?
     _heartbeat_stop
+    ELAPSED=$(($(date +%s) - START_TIME))
+    _record_loop_metrics failed "$SECONDARY_PROVIDER" "" secondary
     echo "Error: Secondary $(review_provider_display_name "$SECONDARY_PROVIDER") invocation failed (exit $secondary_exit)" >&2
     _emit_failure_summary "Secondary provider failed ($SECONDARY_PROVIDER)"
     exit 1
@@ -508,6 +641,8 @@ _run_secondary_review() {
     fi
   fi
 
+  _annotate_review_artifact "$secondary_artifact" "$SECONDARY_PROVIDER" "$SECONDARY_MODEL" "$SECONDARY_EFFORT"
+
   if ! python3 "$SCRIPT_DIR/synthesize-review-artifacts.py" code-review \
     --primary="$primary_saved" \
     --secondary="$secondary_artifact" \
@@ -532,6 +667,22 @@ _run_secondary_review() {
     _emit_failure_summary "Synthesized artifact validation failed"
     exit 1
   fi
+
+  primary_model="$(review_provider_model "$primary_provider")"
+  primary_effort="$(review_provider_effort "$primary_provider")"
+  secondary_model="$(review_provider_model "$SECONDARY_PROVIDER" "$SECONDARY_MODEL")"
+  secondary_effort="$(review_provider_effort "$SECONDARY_PROVIDER" "$SECONDARY_EFFORT")"
+  [[ -n "$primary_model" ]] || primary_model="(provider default)"
+  [[ -n "$primary_effort" ]] || primary_effort="(provider default)"
+  [[ -n "$secondary_model" ]] || secondary_model="(provider default)"
+  [[ -n "$secondary_effort" ]] || secondary_effort="(provider default)"
+  python3 "$ANNOTATOR" code-review "$OUTPUT_FILE" \
+    --model "primary=$primary_provider/$primary_model, secondary=$SECONDARY_PROVIDER/$secondary_model" \
+    --effort "primary=$primary_effort, secondary=$secondary_effort" \
+    --base "$BASE_COMMIT" \
+    --head "$HEAD_COMMIT" \
+    --path-filter "$PATH_FILTER_LABEL" \
+    --dispositions "$DISPOSITION_LABEL; synthesized from both accepted artifacts"
 
   rm -f "$secondary_stderr"
   return 0
@@ -586,13 +737,16 @@ for PROVIDER in "${PROVIDERS[@]}"; do
   START_TIME=$(date +%s)
   _heartbeat_start "$(review_provider_display_name "$PROVIDER")" "$START_TIME"
 
-  if review_provider_run "$PROVIDER" "$PROMPT_FILE" "$OUTPUT_FILE" "$STDERR_LOG" "$TIMEOUT_SECONDS"; then
+  : >"$USAGE_FILE"
+  if review_provider_run "$PROVIDER" "$PROMPT_FILE" "$OUTPUT_FILE" "$STDERR_LOG" "$TIMEOUT_SECONDS" "" "" "$USAGE_FILE"; then
     _heartbeat_stop
     ELAPSED=$(($(date +%s) - START_TIME))
     echo "$(review_provider_display_name "$PROVIDER") finished in ${ELAPSED}s" >&2
 
     if review_provider_has_meaningful_content "$OUTPUT_FILE"; then
       if python3 "$VALIDATOR" code-review "$OUTPUT_FILE" >/dev/null 2>&1; then
+        _record_loop_metrics ok "$PROVIDER" "$OUTPUT_FILE"
+        _annotate_review_artifact "$OUTPUT_FILE" "$PROVIDER"
         rm -f "$STDERR_LOG" "$PROMPT_PRESERVED"
         if _secondary_review_enabled; then
           _run_secondary_review "$PROVIDER" "$OUTPUT_FILE"
@@ -616,6 +770,8 @@ for PROVIDER in "${PROVIDERS[@]}"; do
         else
           rm -f "$NORMALIZED_OUTPUT"
         fi
+        _record_loop_metrics ok "$PROVIDER" "$OUTPUT_FILE"
+        _annotate_review_artifact "$OUTPUT_FILE" "$PROVIDER"
         rm -f "$STDERR_LOG" "$PROMPT_PRESERVED"
         if _secondary_review_enabled; then
           _run_secondary_review "$PROVIDER" "$OUTPUT_FILE"
@@ -629,6 +785,7 @@ for PROVIDER in "${PROVIDERS[@]}"; do
         echo "Warning: $(review_provider_display_name "$PROVIDER") output could not be normalized; preserving raw artifact as invalid." >&2
       fi
 
+      _record_loop_metrics invalid "$PROVIDER"
       echo "Error: $(review_provider_display_name "$PROVIDER") output did not match the code review contract." >&2
       python3 "$VALIDATOR" code-review "$OUTPUT_FILE" >&2 || true
       PARTIAL_OUTPUT="$OUTPUT_DIR/review-$TIMESTAMP.$PROVIDER.invalid.md"
@@ -642,6 +799,7 @@ for PROVIDER in "${PROVIDERS[@]}"; do
       exit 1
     fi
 
+    _record_loop_metrics empty "$PROVIDER"
     echo "Error: $(review_provider_display_name "$PROVIDER") completed (exit 0) but review file is empty or whitespace-only." >&2
     echo "  Prompt size: ${PROMPT_SIZE} bytes" >&2
     echo "  Diff lines: ${DIFF_LINES}" >&2
@@ -655,8 +813,10 @@ for PROVIDER in "${PROVIDERS[@]}"; do
     ELAPSED=$(($(date +%s) - START_TIME))
 
     if [[ "$EXIT_CODE" -eq 124 ]]; then
+      _record_loop_metrics timeout "$PROVIDER"
       echo "Error: $(review_provider_display_name "$PROVIDER") timed out after ${ELAPSED}s (limit: ${TIMEOUT_SECONDS}s)" >&2
     else
+      _record_loop_metrics failed "$PROVIDER"
       echo "Error: $(review_provider_display_name "$PROVIDER") invocation failed (exit $EXIT_CODE) after ${ELAPSED}s" >&2
     fi
   fi

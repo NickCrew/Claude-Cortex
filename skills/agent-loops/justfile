@@ -13,13 +13,15 @@ _validator   := _scripts / "validate-review-contract.py"
 _review_sh   := _scripts / "specialist-review.sh"
 _audit_sh    := _scripts / "test-review-request.sh"
 _provider_sh := _scripts / "review-provider.sh"
+_metrics     := _scripts / "loop-metrics.py"
 
-# Defaults (override on CLI: just provider=gemini review-git)
+# Defaults (override on CLI: just provider=codex review-git)
 provider     := "auto"
 base_ref     := "HEAD~1"
 output_dir   := env_var_or_default("AGENT_LOOPS_OUTPUT", ".cortex/reviews")
 timeout      := "120"
 budget       := "2.00"
+all          := "0"
 
 # ─── Help ───────────────────────────────────────────────────────────
 
@@ -52,6 +54,13 @@ help:
     @echo "  just fixture-audit          # Generate a valid audit fixture"
     @echo "  just test-validator         # Roundtrip: fixture → validate"
     @echo ""
+    @echo "Usage metrics:"
+    @echo "  just metrics                # Totals for the current session"
+    @echo "  just all=1 metrics          # Totals across every session"
+    @echo "  just metrics-list           # Turn-by-turn drill-down"
+    @echo "  just metrics-sessions       # Every recorded session"
+    @echo "  just metrics-path           # Where the ledger lives"
+    @echo ""
     @echo "Debugging:"
     @echo "  just dry-review             # Build review prompt without invoking provider"
     @echo "  just dry-audit <module>     # Build audit prompt without invoking provider"
@@ -59,7 +68,7 @@ help:
     @echo "  just audit-debug <module>   # Run audit with stderr logging"
     @echo ""
     @echo "Overrides (append to any recipe):"
-    @echo "  provider=claude|gemini|codex|auto  (default: auto)"
+    @echo "  provider=claude|codex|auto         (default: auto; gemini deprecated)"
     @echo "  base_ref=<ref>                     (default: HEAD~1)"
     @echo "  timeout=<seconds>                  (default: 120)"
     @echo "  budget=<usd>                       (default: 0.25)"
@@ -70,7 +79,7 @@ help:
 providers:
     @echo "Provider availability:"
     @command -v claude >/dev/null 2>&1 && echo "  claude: $(which claude)" || echo "  claude: not found"
-    @command -v gemini >/dev/null 2>&1 && echo "  gemini: $(which gemini)" || echo "  gemini: not found"
+    @command -v gemini >/dev/null 2>&1 && echo "  gemini: $(which gemini) (DEPRECATED)" || echo "  gemini: not found (deprecated)"
     @command -v codex  >/dev/null 2>&1 && echo "  codex:  $(which codex)"  || echo "  codex:  not found"
 
 # Show provider-related environment variables
@@ -317,6 +326,7 @@ dry-review *paths:
     with open(sys.argv[3]) as f: diff = f.read()
     result = template.replace(f'{lb}PERSPECTIVE_CATALOG{rb}', catalog) \
                      .replace(f'{lb}DIFF_CONTENT{rb}', diff) \
+                     .replace(f'{lb}CURRENT_FILES{rb}', '_Use specialist-review.sh for complete current-file context._') \
                      .replace(f'{lb}PRIOR_REVIEW{rb}', '_No prior review._')
     with open(sys.argv[4], 'w') as f: f.write(result)
     " "{{ _refs }}/review-prompt.md" "{{ _refs }}/perspective-catalog.md" "$diff_file" "$prompt_file" "$LB" "$RB"
@@ -378,3 +388,21 @@ audit-debug module *args:
         --debug \
         --output "{{ output_dir }}" {{ args }} \
       2>&1 | tee "{{ output_dir }}/audit-debug-$(date +%Y%m%d-%H%M%S).log"
+
+# ─── Usage Metrics ──────────────────────────────────────────────────
+
+# Totals for the current session (prefix `all=1` for every session)
+metrics:
+    @python3 "{{ _metrics }}" summary {{ if all == "1" { "--all" } else { "" } }}
+
+# Turn-by-turn drill-down (prefix `all=1` for every session)
+metrics-list:
+    @python3 "{{ _metrics }}" list {{ if all == "1" { "--all" } else { "" } }}
+
+# Every recorded session, newest last
+metrics-sessions:
+    @python3 "{{ _metrics }}" sessions
+
+# Print the durable ledger location
+metrics-path:
+    @python3 "{{ _metrics }}" path
