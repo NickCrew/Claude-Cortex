@@ -176,7 +176,10 @@ fi
 
 SESSION_ID="$(grok_state_get "$STATE_FILE" session_id)"
 CYCLE_COUNT="$(grok_state_get "$STATE_FILE" cycle_count)"
-CYCLE=$(("${CYCLE_COUNT:-0}" + 1))
+# No quotes inside $(( )): bash 5 strips them, bash 3.2 (the macOS system
+# bash this runs under) treats them as part of the operand and dies with
+# "syntax error: operand expected".
+CYCLE=$((${CYCLE_COUNT:-0} + 1))
 
 CYCLE_MD="$STATE_DIR/cycle-$CYCLE.md"
 CYCLE_JSON="$STATE_DIR/cycle-$CYCLE.json"
