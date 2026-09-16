@@ -232,13 +232,32 @@ review_provider_run() {
         --disable-slash-commands
       )
 
+      # Cold-start trim. Both prompt templates tell the reviewer to use no
+      # tools and inline everything it needs, so the built-in tool schemas and
+      # the CLAUDE.md/rules/hooks/plugin payload were shipped and discarded on
+      # every invocation. AGENT_LOOPS_CLAUDE_SAFE_MODE and
+      # AGENT_LOOPS_CLAUDE_TOOLS opt back out; the SKILL.md provider-selection
+      # section carries the dated measurement behind this.
+
       # --bare skips hooks, plugins, LSP, CLAUDE.md, and keychain reads
       # that commonly fail in sandboxed subprocesses.
       # IMPORTANT: --bare only supports ANTHROPIC_API_KEY, not OAuth tokens.
-      # Do NOT use --bare with CLAUDE_CODE_OAUTH_TOKEN — it will be ignored.
+      # Do NOT use --bare with CLAUDE_CODE_OAUTH_TOKEN; it will be ignored.
+      # --safe-mode is the OAuth-compatible stand-in: it disables CLAUDE.md,
+      # skills, plugins, hooks, and MCP while auth, model selection, and the
+      # built-in tools keep working normally.
       if [[ -n "${ANTHROPIC_API_KEY:-}" ]]; then
         claude_cmd+=(--bare)
+      elif [[ "${AGENT_LOOPS_CLAUDE_SAFE_MODE:-1}" != "0" ]]; then
+        claude_cmd+=(--safe-mode)
       fi
+
+      # The reviewer needs no tools: the prompt already carries the perspective
+      # catalog, the complete current files, and the diff, and both templates
+      # say "No tools." An empty value disables all built-in tools; set
+      # AGENT_LOOPS_CLAUDE_TOOLS to a comma-separated list (e.g. "Read,Grep")
+      # if a prompt ever does need lookup.
+      claude_cmd+=(--tools "${AGENT_LOOPS_CLAUDE_TOOLS-}")
 
       claude_cmd+=(--model "$model")
       if [[ -n "$effort" ]]; then

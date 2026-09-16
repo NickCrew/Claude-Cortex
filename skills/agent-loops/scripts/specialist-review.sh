@@ -45,6 +45,8 @@
 #   CODEX_MODEL                       Codex model override (default: gpt-5.6-sol)
 #   CLAUDE_EFFORT                     Claude effort override
 #   CODEX_EFFORT                      Codex reasoning effort override
+#   AGENT_LOOPS_CLAUDE_SAFE_MODE      Set to 0 to drop --safe-mode from Claude runs
+#   AGENT_LOOPS_CLAUDE_TOOLS          Claude built-in tools (default: none)
 #   AGENT_LOOPS_SECONDARY_PROVIDER    Optional second reviewer: claude|gemini|codex
 #   AGENT_LOOPS_SECONDARY_MODEL       Optional model for the second reviewer
 #   AGENT_LOOPS_SECONDARY_EFFORT      Optional effort for the second reviewer
@@ -333,6 +335,8 @@ with open(sys.argv[4], 'w') as f:
 #   CODEX_MODEL               - Codex model override (default: gpt-5.6-sol)
 #   CLAUDE_EFFORT             - Optional Claude effort override
 #   CODEX_EFFORT              - Optional Codex reasoning effort override
+#   AGENT_LOOPS_CLAUDE_SAFE_MODE - Set to 0 to drop --safe-mode from Claude runs
+#   AGENT_LOOPS_CLAUDE_TOOLS  - Claude built-in tools, comma separated (default: none)
 #   REVIEW_CONTEXT            - Lines of diff context, passed as -U<n> to git diff (default: 15)
 DEFAULT_TIMEOUT=300
 

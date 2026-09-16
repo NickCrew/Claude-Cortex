@@ -2953,3 +2953,99 @@ PY
     invalid_artifacts = list((project / ".agents/reviews").glob("*.gemini.invalid.md"))
     assert len(invalid_artifacts) == 1
     assert invalid_artifacts[0].read_bytes() == b"\xff\xfe"
+
+
+def _run_claude_provider_capturing_args(
+    tmp_path: Path,
+    env_overrides: dict[str, str | None],
+) -> list[str]:
+    """Invoke review_provider_run for Claude and return the CLI argv it built."""
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    claude_log = tmp_path / "claude-argv.log"
+    prompt = tmp_path / "prompt.md"
+    output = tmp_path / "output.md"
+    stderr_log = tmp_path / "stderr.log"
+    prompt.write_text("review this\n", encoding="utf-8")
+
+    # One argument per line so an empty --tools value stays visible.
+    _write_executable(
+        fake_bin / "claude",
+        f"""#!/usr/bin/env bash
+printf '%s\\n' "$@" > "{claude_log}"
+cat >/dev/null
+echo "claude output"
+""",
+    )
+
+    env = os.environ.copy()
+    env["PATH"] = f"{fake_bin}:{env['PATH']}"
+    env["CLAUDE_CODE_OAUTH_TOKEN"] = "test-token"
+    env.pop("ANTHROPIC_API_KEY", None)
+    env.pop("AGENT_LOOPS_CLAUDE_SAFE_MODE", None)
+    env.pop("AGENT_LOOPS_CLAUDE_TOOLS", None)
+    for key, value in env_overrides.items():
+        if value is None:
+            env.pop(key, None)
+        else:
+            env[key] = value
+
+    result = _run_provider_helper(
+        f"PATH='{fake_bin}':\"$PATH\"; "
+        f"review_provider_run claude '{prompt}' '{output}' '{stderr_log}' 5",
+        tmp_path,
+        env,
+    )
+
+    assert result.returncode == 0, result.stderr
+    return claude_log.read_text(encoding="utf-8").split("\n")
+
+
+@pytest.mark.unit
+def test_review_provider_run_disables_claude_tools_by_default(tmp_path: Path) -> None:
+    """The review prompts forbid tool use, so the tool schemas are dead weight."""
+    argv = _run_claude_provider_capturing_args(tmp_path, {})
+
+    assert "--tools" in argv
+    assert argv[argv.index("--tools") + 1] == ""
+
+
+@pytest.mark.unit
+def test_review_provider_run_honors_claude_tools_override(tmp_path: Path) -> None:
+    argv = _run_claude_provider_capturing_args(
+        tmp_path, {"AGENT_LOOPS_CLAUDE_TOOLS": "Read,Grep"}
+    )
+
+    assert argv[argv.index("--tools") + 1] == "Read,Grep"
+
+
+@pytest.mark.unit
+def test_review_provider_run_uses_safe_mode_without_api_key(tmp_path: Path) -> None:
+    """--safe-mode is the OAuth-compatible stand-in for --bare."""
+    argv = _run_claude_provider_capturing_args(tmp_path, {})
+
+    assert "--safe-mode" in argv
+    assert "--bare" not in argv
+
+
+@pytest.mark.unit
+def test_review_provider_run_prefers_bare_when_api_key_is_present(
+    tmp_path: Path,
+) -> None:
+    argv = _run_claude_provider_capturing_args(
+        tmp_path, {"ANTHROPIC_API_KEY": "sk-ant-test"}
+    )
+
+    assert "--bare" in argv
+    assert "--safe-mode" not in argv
+
+
+@pytest.mark.unit
+def test_review_provider_run_safe_mode_can_be_disabled(tmp_path: Path) -> None:
+    argv = _run_claude_provider_capturing_args(
+        tmp_path, {"AGENT_LOOPS_CLAUDE_SAFE_MODE": "0"}
+    )
+
+    assert "--safe-mode" not in argv
+    assert "--bare" not in argv
+    assert "--tools" in argv

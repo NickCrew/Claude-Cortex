@@ -300,6 +300,13 @@ Provider selection:
 - Claude defaults to the current `sonnet` alias, and Codex defaults to
   `gpt-5.6-sol`. Override provider models with `CLAUDE_MODEL`, `GEMINI_MODEL`,
   or `CODEX_MODEL`.
+- Claude reviewers run with `--safe-mode` and no built-in tools. The prompts
+  already forbid tool use and inline every file the reviewer needs, so the tool
+  schemas and the CLAUDE.md/hooks/plugin payload were pure cold-start overhead
+  (45,390 fixed input tokens per invocation before, 5,691 after; measured
+  2026-09-15). Set `AGENT_LOOPS_CLAUDE_SAFE_MODE=0` to restore repo context, or
+  `AGENT_LOOPS_CLAUDE_TOOLS=Read,Grep` to give the reviewer lookup. `--bare`
+  replaces `--safe-mode` when `ANTHROPIC_API_KEY` is set.
 - Set `CLAUDE_EFFORT=low|medium|high|xhigh|max` or
   `CODEX_EFFORT=none|low|medium|high|xhigh|max` to control reviewer effort.
   Leave the variable unset to use the provider default.

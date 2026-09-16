@@ -33,6 +33,8 @@
 #   CODEX_MODEL              Codex model override (default: gpt-5.6-sol)
 #   CLAUDE_EFFORT            Optional Claude effort override
 #   CODEX_EFFORT             Optional Codex reasoning effort override
+#   AGENT_LOOPS_CLAUDE_SAFE_MODE Set to 0 to drop --safe-mode from Claude runs
+#   AGENT_LOOPS_CLAUDE_TOOLS Claude built-in tools, comma separated (default: none)
 #   AGENT_LOOPS_SECONDARY_PROVIDER Optional second auditor: claude|gemini|codex
 #   AGENT_LOOPS_SECONDARY_MODEL    Optional model for the second auditor
 #   AGENT_LOOPS_SECONDARY_EFFORT   Optional effort for the second auditor
