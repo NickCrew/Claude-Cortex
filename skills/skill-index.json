@@ -1799,7 +1799,7 @@
     {
       "name": "powershell-review",
       "path": "powershell-review",
-      "description": "Audit existing PowerShell scripts and code blocks for cross-platform safety, security vulnerabilities, performance issues, module hygiene, and style violations. Produces a prioritized findings report. Use when reviewing .ps1 files, CI/CD pipeline scripts, or any PowerShell code before deployment.",
+      "description": "Audit existing PowerShell scripts and code blocks for cross-platform safety, security vulnerabilities, performance issues, module hygiene, destructive-operation and confirmation safety, and style violations. Produces a prioritized findings report. Use when reviewing .ps1 files, CI/CD pipeline scripts, or any PowerShell code before deployment.",
       "keywords": [],
       "file_patterns": [],
       "confidence": 0.8
