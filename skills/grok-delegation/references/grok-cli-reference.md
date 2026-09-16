@@ -59,7 +59,7 @@ deny rule on bash matching "git push"
 ```
 
 The command never reaches git. Deny rules are enforced by the CLI.
-`grok-dispatch.sh` denies `git push`, `git commit`, `git reset`, `git rebase`,
+`grok-dispatch.sh` denies `git push`, `git commit`, `git add`, `git reset`, `git rebase`,
 `git worktree`, `cortex git`, and `sudo` by default, because history and remotes
 belong to the orchestrator.
 

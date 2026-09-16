@@ -20,6 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = REPO_ROOT / "skills/grok-delegation/scripts"
 WORKTREE_SH = SCRIPTS / "grok-worktree.sh"
 DISPATCH_SH = SCRIPTS / "grok-dispatch.sh"
+VERIFY_SH = SCRIPTS / "grok-verify.sh"
 COMMON_SH = SCRIPTS / "grok-common.sh"
 
 
@@ -120,6 +121,16 @@ def _envelope(**overrides: object) -> dict[str, object]:
 def _state(repo: Path, slug: str) -> dict[str, object]:
     path = repo / ".agents" / "grok" / slug / "state.json"
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _mark_dispatch_complete(
+    repo: Path, slug: str, *, cycle: int = 1, stop_reason: str = "end_turn"
+) -> None:
+    path = repo / ".agents" / "grok" / slug / "state.json"
+    state = json.loads(path.read_text(encoding="utf-8"))
+    state["cycle_count"] = cycle
+    state["last_stop_reason"] = stop_reason
+    path.write_text(json.dumps(state), encoding="utf-8")
 
 
 # --- worktree lifecycle -------------------------------------------------
@@ -359,7 +370,7 @@ def test_dispatch_starts_new_session_with_default_deny_rules(tmp_path: Path) -> 
     assert "--output-format json" in argv
     assert "--session-id" in argv
     assert "--resume" not in argv
-    for rule in ("git push", "git commit", "cortex git", "sudo"):
+    for rule in ("git push", "git commit", "git add", "cortex git", "sudo"):
         assert f"Bash({rule}:*)" in argv
 
     report = Path(result.stdout.strip())
@@ -577,9 +588,470 @@ def test_dispatch_requires_existing_task(tmp_path: Path) -> None:
     assert "No grok task state" in result.stderr
 
 
+# --- independent verification -----------------------------------------
+
+
+@pytest.mark.unit
+def test_verify_captures_diff_scope_and_fresh_check(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    out = _run([str(WORKTREE_SH), "create", "verified"], cwd=repo)
+    worktree = Path(out.stdout.strip())
+    (worktree / "net.py").write_text("def parse_port(raw):\n    return 443\n")
+    _mark_dispatch_complete(repo, "verified")
+
+    result = _run(
+        [
+            str(VERIFY_SH),
+            "--slug",
+            "verified",
+            "--allow",
+            "net.py",
+            "--check",
+            "python3 -c \"compile(open('net.py').read(), 'net.py', 'exec')\"",
+            "--allow-worker-code-execution",
+        ],
+        cwd=repo,
+    )
+
+    assert result.returncode == 0, result.stderr
+    report = Path(result.stdout.strip())
+    assert report.name == "evidence-cycle-1.md"
+    content = report.read_text(encoding="utf-8")
+    assert "`net.py`" in content
+    assert "## Pre-check scope\n\nPASS" in content
+    assert "Exit code: 0" in content
+    patch = (report.parent / "diff-cycle-1.patch").read_text(encoding="utf-8")
+    assert "+    return 443" in patch
+
+
+@pytest.mark.unit
+def test_verify_rejects_out_of_scope_file(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    out = _run([str(WORKTREE_SH), "create", "scope"], cwd=repo)
+    worktree = Path(out.stdout.strip())
+    (worktree / "net.py").write_text("changed\n")
+    (worktree / "extra.py").write_text("EXTRA = True\n")
+    _mark_dispatch_complete(repo, "scope")
+
+    result = _run(
+        [str(VERIFY_SH), "--slug", "scope", "--allow", "net.py"],
+        cwd=repo,
+    )
+
+    assert result.returncode != 0
+    report = repo / ".agents/grok/scope/verification/evidence-cycle-1.md"
+    assert "Out of scope: `extra.py`" in report.read_text(encoding="utf-8")
+
+
+@pytest.mark.unit
+def test_verify_rejects_empty_worker_diff(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    _run([str(WORKTREE_SH), "create", "unchanged"], cwd=repo)
+    _mark_dispatch_complete(repo, "unchanged")
+
+    result = _run([str(VERIFY_SH), "--slug", "unchanged"], cwd=repo)
+
+    assert result.returncode != 0
+    assert "no file changes" in result.stderr.lower()
+
+
+@pytest.mark.unit
+def test_verify_records_and_fails_fresh_check(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    out = _run([str(WORKTREE_SH), "create", "check-fails"], cwd=repo)
+    worktree = Path(out.stdout.strip())
+    (worktree / "net.py").write_text("changed\n")
+    _mark_dispatch_complete(repo, "check-fails")
+
+    result = _run(
+        [
+            str(VERIFY_SH),
+            "--slug",
+            "check-fails",
+            "--allow",
+            "net.py",
+            "--check",
+            "echo expected-failure; exit 7",
+            "--allow-worker-code-execution",
+        ],
+        cwd=repo,
+    )
+
+    assert result.returncode != 0
+    report = repo / ".agents/grok/check-fails/verification/evidence-cycle-1.md"
+    assert "Exit code: 7" in report.read_text(encoding="utf-8")
+    log = report.parent / "check-1-1.log"
+    assert "expected-failure" in log.read_text(encoding="utf-8")
+
+
+@pytest.mark.unit
+def test_verify_rejects_worker_commit(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    out = _run([str(WORKTREE_SH), "create", "committed"], cwd=repo)
+    worktree = Path(out.stdout.strip())
+    (worktree / "net.py").write_text("changed\n")
+    subprocess.run(
+        ["git", "commit", "-qam", "worker commit"],
+        cwd=worktree,
+        env=_base_env(),
+        check=True,
+    )
+    _mark_dispatch_complete(repo, "committed")
+
+    result = _run([str(VERIFY_SH), "--slug", "committed"], cwd=repo)
+
+    assert result.returncode != 0
+    assert "moved HEAD" in result.stderr
+
+
+@pytest.mark.unit
+def test_verify_rejects_worker_staging(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    out = _run([str(WORKTREE_SH), "create", "staged"], cwd=repo)
+    worktree = Path(out.stdout.strip())
+    (worktree / "net.py").write_text("changed\n")
+    subprocess.run(
+        ["git", "add", "net.py"],
+        cwd=worktree,
+        env=_base_env(),
+        check=True,
+    )
+    _mark_dispatch_complete(repo, "staged")
+
+    result = _run([str(VERIFY_SH), "--slug", "staged"], cwd=repo)
+
+    assert result.returncode != 0
+    assert "staged file content" in result.stderr
+
+
+@pytest.mark.unit
+def test_verify_requires_completed_dispatch(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    out = _run([str(WORKTREE_SH), "create", "not-dispatched"], cwd=repo)
+    worktree = Path(out.stdout.strip())
+    (worktree / "net.py").write_text("changed\n")
+
+    result = _run([str(VERIFY_SH), "--slug", "not-dispatched"], cwd=repo)
+
+    assert result.returncode != 0
+    assert "No completed Grok dispatch" in result.stderr
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("cycle", "stop_reason"),
+    [(1, "cancelled"), (1, "error"), (1, ""), (0, "end_turn")],
+)
+def test_verify_rejects_incomplete_dispatch_state(
+    tmp_path: Path, cycle: int, stop_reason: str
+) -> None:
+    repo = _init_repo(tmp_path)
+    out = _run([str(WORKTREE_SH), "create", "bad-dispatch"], cwd=repo)
+    worktree = Path(out.stdout.strip())
+    (worktree / "net.py").write_text("changed\n")
+    _mark_dispatch_complete(repo, "bad-dispatch", cycle=cycle, stop_reason=stop_reason)
+
+    result = _run([str(VERIFY_SH), "--slug", "bad-dispatch"], cwd=repo)
+
+    assert result.returncode != 0
+    assert "No completed Grok dispatch" in result.stderr
+
+
+@pytest.mark.unit
+def test_verify_requires_explicit_worker_code_execution_ack(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    out = _run([str(WORKTREE_SH), "create", "no-exec-ack"], cwd=repo)
+    worktree = Path(out.stdout.strip())
+    (worktree / "net.py").write_text("changed\n")
+    _mark_dispatch_complete(repo, "no-exec-ack")
+
+    result = _run(
+        [str(VERIFY_SH), "--slug", "no-exec-ack", "--check", "true"],
+        cwd=repo,
+    )
+
+    assert result.returncode != 0
+    assert "may execute code" in result.stderr
+    assert "does not sandbox" in result.stderr
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("option", ["--slug", "--allow", "--check"])
+def test_verify_flags_require_values(tmp_path: Path, option: str) -> None:
+    repo = _init_repo(tmp_path)
+
+    result = _run([str(VERIFY_SH), option], cwd=repo)
+
+    assert result.returncode != 0
+    assert f"{option} requires a value" in result.stderr
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("unsafe", ["../outside.py", "dir/../outside.py", "/tmp/x"])
+def test_verify_rejects_unsafe_allowed_paths(tmp_path: Path, unsafe: str) -> None:
+    repo = _init_repo(tmp_path)
+    _run([str(WORKTREE_SH), "create", "unsafe-path"], cwd=repo)
+    _mark_dispatch_complete(repo, "unsafe-path")
+
+    result = _run(
+        [str(VERIFY_SH), "--slug", "unsafe-path", "--allow", unsafe],
+        cwd=repo,
+    )
+
+    assert result.returncode != 0
+    assert "safe repository-relative path" in result.stderr
+
+
+@pytest.mark.unit
+def test_verify_distinguishes_exact_path_from_directory_prefix(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    out = _run([str(WORKTREE_SH), "create", "prefix"], cwd=repo)
+    worktree = Path(out.stdout.strip())
+    (worktree / "src").mkdir()
+    (worktree / "src/parser.py").write_text("VALUE = 1\n")
+    _mark_dispatch_complete(repo, "prefix")
+
+    exact = _run(
+        [str(VERIFY_SH), "--slug", "prefix", "--allow", "src"],
+        cwd=repo,
+    )
+    prefix = _run(
+        [str(VERIFY_SH), "--slug", "prefix", "--allow", "src/"],
+        cwd=repo,
+    )
+
+    assert exact.returncode != 0
+    assert prefix.returncode == 0, prefix.stderr
+
+
+@pytest.mark.unit
+def test_verify_accepts_repeated_allow_paths_and_rejects_sibling(
+    tmp_path: Path,
+) -> None:
+    repo = _init_repo(tmp_path)
+    out = _run([str(WORKTREE_SH), "create", "multi-allow"], cwd=repo)
+    worktree = Path(out.stdout.strip())
+    (worktree / "net.py").write_text("changed\n")
+    (worktree / "docs").mkdir()
+    (worktree / "docs/parser.md").write_text("documented\n")
+    _mark_dispatch_complete(repo, "multi-allow")
+
+    accepted = _run(
+        [
+            str(VERIFY_SH),
+            "--slug",
+            "multi-allow",
+            "--allow",
+            "net.py",
+            "--allow",
+            "docs/parser.md",
+        ],
+        cwd=repo,
+    )
+    rejected = _run(
+        [
+            str(VERIFY_SH),
+            "--slug",
+            "multi-allow",
+            "--allow",
+            "net.py",
+            "--allow",
+            "docs/other.md",
+        ],
+        cwd=repo,
+    )
+
+    assert accepted.returncode == 0, accepted.stderr
+    assert rejected.returncode != 0
+    assert "Out of scope: `docs/parser.md`" in (
+        repo / ".agents/grok/multi-allow/verification/evidence-cycle-1.md"
+    ).read_text(encoding="utf-8")
+
+
+@pytest.mark.unit
+def test_verify_allow_empty_records_no_change_evidence(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    _run([str(WORKTREE_SH), "create", "empty-allowed"], cwd=repo)
+    _mark_dispatch_complete(repo, "empty-allowed")
+
+    result = _run(
+        [str(VERIFY_SH), "--slug", "empty-allowed", "--allow-empty"],
+        cwd=repo,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "- None" in Path(result.stdout.strip()).read_text(encoding="utf-8")
+
+
+@pytest.mark.unit
+def test_verify_runs_all_checks_after_one_fails(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    out = _run([str(WORKTREE_SH), "create", "all-checks"], cwd=repo)
+    worktree = Path(out.stdout.strip())
+    (worktree / "net.py").write_text("changed\n")
+    _mark_dispatch_complete(repo, "all-checks")
+
+    result = _run(
+        [
+            str(VERIFY_SH),
+            "--slug",
+            "all-checks",
+            "--check",
+            "exit 3",
+            "--check",
+            "echo second-check",
+            "--allow-worker-code-execution",
+        ],
+        cwd=repo,
+    )
+
+    assert result.returncode != 0
+    verification = repo / ".agents/grok/all-checks/verification"
+    assert "second-check" in (verification / "check-1-2.log").read_text(
+        encoding="utf-8"
+    )
+
+
+@pytest.mark.unit
+def test_verify_preserves_separate_remediation_cycle_artifacts(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    out = _run([str(WORKTREE_SH), "create", "cycle-artifacts"], cwd=repo)
+    worktree = Path(out.stdout.strip())
+    (worktree / "net.py").write_text("cycle one\n")
+    _mark_dispatch_complete(repo, "cycle-artifacts", cycle=1)
+
+    first = _run([str(VERIFY_SH), "--slug", "cycle-artifacts"], cwd=repo)
+    assert first.returncode == 0, first.stderr
+
+    (worktree / "net.py").write_text("cycle two\n")
+    _mark_dispatch_complete(repo, "cycle-artifacts", cycle=2)
+    second = _run([str(VERIFY_SH), "--slug", "cycle-artifacts"], cwd=repo)
+
+    assert second.returncode == 0, second.stderr
+    verification = repo / ".agents/grok/cycle-artifacts/verification"
+    assert (verification / "evidence-cycle-1.md").is_file()
+    assert (verification / "diff-cycle-1.patch").is_file()
+    assert (verification / "changed-files-cycle-1.txt").is_file()
+    assert (verification / "evidence-cycle-2.md").is_file()
+    assert (verification / "diff-cycle-2.patch").is_file()
+    assert (verification / "changed-files-cycle-2.txt").is_file()
+
+
+@pytest.mark.unit
+def test_verify_binary_patch_contains_replayable_payload(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    out = _run([str(WORKTREE_SH), "create", "binary"], cwd=repo)
+    worktree = Path(out.stdout.strip())
+    (worktree / "blob.bin").write_bytes(b"\x00\x01\x02\xff")
+    _mark_dispatch_complete(repo, "binary")
+
+    result = _run(
+        [str(VERIFY_SH), "--slug", "binary", "--allow", "blob.bin"],
+        cwd=repo,
+    )
+
+    assert result.returncode == 0, result.stderr
+    patch = repo / ".agents/grok/binary/verification/diff-cycle-1.patch"
+    assert "GIT binary patch" in patch.read_text(encoding="utf-8")
+
+
+@pytest.mark.unit
+def test_verify_skips_checks_when_precheck_scope_fails(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    out = _run([str(WORKTREE_SH), "create", "scope-before-check"], cwd=repo)
+    worktree = Path(out.stdout.strip())
+    (worktree / "net.py").write_text("changed\n")
+    (worktree / "outside.py").write_text("outside\n")
+    _mark_dispatch_complete(repo, "scope-before-check")
+
+    result = _run(
+        [
+            str(VERIFY_SH),
+            "--slug",
+            "scope-before-check",
+            "--allow",
+            "net.py",
+            "--check",
+            "printf ran > marker.txt",
+            "--allow-worker-code-execution",
+        ],
+        cwd=repo,
+    )
+
+    assert result.returncode != 0
+    assert not (worktree / "marker.txt").exists()
+    report = repo / ".agents/grok/scope-before-check/verification/evidence-cycle-1.md"
+    assert "checks skipped" in report.read_text(encoding="utf-8").lower()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        ("git add net.py", "No staged file content: FAIL"),
+        ("git add net.py && git commit -qm check-commit", "HEAD unchanged: FAIL"),
+    ],
+)
+def test_verify_rejects_integrity_changes_made_by_check(
+    tmp_path: Path, command: str, expected: str
+) -> None:
+    repo = _init_repo(tmp_path)
+    out = _run([str(WORKTREE_SH), "create", "check-mutates-git"], cwd=repo)
+    worktree = Path(out.stdout.strip())
+    (worktree / "net.py").write_text("changed\n")
+    _mark_dispatch_complete(repo, "check-mutates-git")
+
+    result = _run(
+        [
+            str(VERIFY_SH),
+            "--slug",
+            "check-mutates-git",
+            "--allow",
+            "net.py",
+            "--check",
+            command,
+            "--allow-worker-code-execution",
+        ],
+        cwd=repo,
+    )
+
+    assert result.returncode != 0
+    report = repo / ".agents/grok/check-mutates-git/verification/evidence-cycle-1.md"
+    assert expected in report.read_text(encoding="utf-8")
+
+
+@pytest.mark.unit
+def test_verify_recaptures_scope_after_check_creates_file(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    out = _run([str(WORKTREE_SH), "create", "check-adds-file"], cwd=repo)
+    worktree = Path(out.stdout.strip())
+    (worktree / "net.py").write_text("changed\n")
+    _mark_dispatch_complete(repo, "check-adds-file")
+
+    result = _run(
+        [
+            str(VERIFY_SH),
+            "--slug",
+            "check-adds-file",
+            "--allow",
+            "net.py",
+            "--check",
+            "printf generated > outside.txt",
+            "--allow-worker-code-execution",
+        ],
+        cwd=repo,
+    )
+
+    assert result.returncode != 0
+    report = repo / ".agents/grok/check-adds-file/verification/evidence-cycle-1.md"
+    content = report.read_text(encoding="utf-8")
+    assert "Final scope: FAIL" in content
+    assert "Out of scope: `outside.txt`" in content
+
+
 @pytest.mark.unit
 def test_scripts_are_executable_and_syntactically_valid() -> None:
-    for script in (COMMON_SH, WORKTREE_SH, DISPATCH_SH):
+    for script in (COMMON_SH, WORKTREE_SH, DISPATCH_SH, VERIFY_SH):
         assert script.exists(), script
         check = subprocess.run(
             ["bash", "-n", str(script)],
@@ -589,5 +1061,5 @@ def test_scripts_are_executable_and_syntactically_valid() -> None:
         )
         assert check.returncode == 0, f"{script.name}: {check.stderr}"
 
-    for script in (WORKTREE_SH, DISPATCH_SH):
+    for script in (WORKTREE_SH, DISPATCH_SH, VERIFY_SH):
         assert script.stat().st_mode & stat.S_IXUSR, f"{script.name} is not executable"

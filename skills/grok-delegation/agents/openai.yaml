@@ -1,0 +1,4 @@
+interface:
+  display_name: "Grok Delegation"
+  short_description: "Delegate and verify one or more Grok workers"
+  default_prompt: "Use $grok-delegation to delegate this implementation to scoped Grok workers and independently verify the result."

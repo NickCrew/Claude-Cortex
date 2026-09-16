@@ -69,6 +69,7 @@ EXTRA_DENY=()
 DEFAULT_DENY=(
   'Bash(git push:*)'
   'Bash(git commit:*)'
+  'Bash(git add:*)'
   'Bash(git reset:*)'
   'Bash(git rebase:*)'
   'Bash(git worktree:*)'

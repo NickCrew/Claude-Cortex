@@ -1,6 +1,6 @@
 ---
 name: grok-delegation
-description: Delegate implementation work to the grok CLI running headlessly in an isolated git worktree, then orchestrate review and remediation from this session. Inverts agent-loops so grok is the implementer while you stay the orchestrator and reviewer. Covers worktree isolation, headless dispatch with enforced deny rules, session-resumed remediation cycles, the three-cycle circuit breaker, and landing grok's diff into the working tree for a `cortex git commit`. Use when handing a scoped, self-contained code change to grok instead of writing it yourself.
+description: Orchestrate one or more Grok CLI workers for delegated implementation in isolated git worktrees, then independently verify, review, remediate, and integrate their changes. Inverts agent-loops so Grok workers implement while the current agent owns decomposition, evidence checks, review, integration, and commits. Covers disjoint multi-worker dispatch, anti-hallucination evidence contracts, enforced path and git boundaries, fresh verification commands, session-resumed remediation, and the three-cycle circuit breaker. Use when handing scoped code changes to Grok instead of writing them in the current session.
 keywords:
   - delegate to grok
   - grok
@@ -11,6 +11,12 @@ keywords:
   - have grok do it
   - headless grok
   - orchestrate grok
+  - multiple grok agents
+  - parallel grok agents
+  - verify grok work
+  - grok evidence
+  - anti hallucination
+  - no simulation
   - reverse agent loop
   - delegated implementation
   - external implementer
@@ -22,9 +28,10 @@ confidence: 0.72
 # Grok Delegation
 
 `agent-loops` assumes you are the implementer shelling out for an independent
-review. This skill runs that arrangement backwards. grok writes the code in an
-isolated worktree; you specify the work, review it, drive remediation, and own
-the commit.
+review. This skill runs that arrangement backwards. One or more Grok workers
+write code in isolated worktrees. You specify the work, verify the artifacts,
+drive independent review and remediation, integrate the lanes, and own the
+commit.
 
 The inversion buys two things. Implementation happens in a context that is not
 yours, so your context stays free for the parts that need judgment. And the
@@ -35,10 +42,13 @@ which is the independence `agent-loops` works hard to arrange.
 - `references/task-spec.md`: how to write the spec, which is the entire interface to grok
 - `references/remediation-prompt.md`: how to turn review findings into cycle N input
 - `references/grok-cli-reference.md`: verified CLI behavior, including three gotchas that fail silently
+- `references/evidence-contract.md`: required worker reporting rules and the orchestrator's proof standard
+- `references/multi-worker-orchestration.md`: decomposition, parallel dispatch, and integration gates
 
 **Bundled scripts:**
 - `scripts/grok-worktree.sh`: worktree lifecycle, diffing, landing, teardown
 - `scripts/grok-dispatch.sh`: one headless grok cycle, new session or resumed
+- `scripts/grok-verify.sh`: independent diff, path-scope, and command evidence
 
 **Borrowed from `agent-loops`:**
 - `scripts/specialist-review.sh`: the reviewer. Not reimplemented here.
@@ -58,16 +68,21 @@ Run this once per session and reuse both variables.
 
 | Role | Who | How |
 |------|-----|-----|
-| **Specifier** | You | Write `spec.md`. One atomic commit's worth of change. |
-| **Implementer** | grok, headless | `grok-dispatch.sh`, in `.grok-work/<slug>` |
+| **Specifier** | You | Decompose lanes and write one `spec.md` per atomic change. |
+| **Implementer** | One or more Grok workers, headless | One `grok-dispatch.sh` session and worktree per slug |
+| **Verifier** | You, using fresh processes | `grok-verify.sh` plus integrated project checks |
 | **Reviewer** | Claude, Gemini, or Codex | `agent-loops/scripts/specialist-review.sh` |
 | **Triager** | You | Decide which findings go back to grok, which get tracked |
 | **Remediator** | grok, same session | `grok-dispatch.sh` with the findings |
 | **Committer** | You | `cortex git commit`, after landing |
 
-grok never commits. It never pushes. It never touches your main working tree.
+Grok never commits. It never pushes. It never touches your main working tree.
 Each of those is a deny rule or a worktree boundary, enforced by the tool
 rather than requested in a prompt.
+
+Grok's report is never proof. It is a list of claims. Accept completion only
+when the worktree diff, path-scope check, fresh command logs, and independent
+review agree with those claims.
 
 ## When to Use This
 
@@ -77,6 +92,7 @@ Delegate when the work is specifiable in writing without a conversation:
 - A mechanical change across known files
 - A self-contained function or module with clear inputs and outputs
 - Work you could hand a competent contractor with a ticket and no meeting
+- Multiple atomic changes with disjoint owned paths and no hidden dependency
 
 Do it yourself when:
 
@@ -136,6 +152,10 @@ Severity levels, the review output contract, the deferred-findings policy, and
 the escalation rules all come from `agent-loops` unchanged. This skill changes
 who holds which role, not what counts as a P0.
 
+For multiple workers, run this loop independently for each lane, then run the
+integration gates after every accepted lane lands. Read
+`references/multi-worker-orchestration.md` before creating the worktrees.
+
 ---
 
 ## Running It
@@ -173,8 +193,8 @@ REPORT=$("$SKILL_DIR/scripts/grok-dispatch.sh" \
   --timeout 1800)
 ```
 
-Blocking. On success it prints the path to grok's prose report and exits 0. Read
-that report: it is grok explaining its own reasoning, which is useful context
+Blocking. On success it prints the path to Grok's prose report and exits 0. Read
+that report: it is Grok explaining its own reasoning, which is useful context
 for reviewing the diff but is not itself evidence that the diff is correct.
 
 A non-zero exit means grok stopped early. The script says which `stopReason`
@@ -192,7 +212,39 @@ while kill -0 $GROK_PID 2>/dev/null; do sleep 15; echo "still running..."; done
 wait $GROK_PID; echo "exit=$?"
 ```
 
-### 4. Review
+### 4. Verify the worker evidence
+
+Read `references/evidence-contract.md`. Run fresh checks outside the Grok
+session and enforce the paths assigned in the spec:
+
+```bash
+EVIDENCE_FILE=$("$SKILL_DIR/scripts/grok-verify.sh" \
+  --slug fix-token-refresh \
+  --allow src/auth/token.py \
+  --allow tests/test_token.py \
+  --check 'pytest tests/test_token.py -q' \
+  --allow-worker-code-execution)
+```
+
+The verifier rejects a moved `HEAD`, an empty change, out-of-scope files, and
+failed checks. It writes the changed-file list, binary diff, command logs, and a
+summary under `.agents/grok/<slug>/verification/`.
+
+Do not substitute commands copied from Grok's report. Rerun the required
+commands. If the report claims success and this evidence fails, treat the lane
+as incomplete and remediate the factual mismatch.
+
+`--check` runs on the host from inside a worker-controlled worktree. Test tools
+may execute files that the worker wrote. Inspect the diff first and use a
+project sandbox or disposable environment when the worker code is not trusted.
+The required `--allow-worker-code-execution` flag records that you accepted this
+boundary. It does not create a sandbox.
+
+Checks must leave `HEAD`, the index, and the allowed-path set unchanged. Disable
+test caches and bytecode when practical, or explicitly allow disposable output
+paths. The verifier recaptures the diff and scope after every check batch.
+
+### 5. Review
 
 Run the reviewer from inside the worktree so its diff and path resolution are
 scoped to grok's change:
@@ -226,7 +278,7 @@ REVIEW_FILE=$(cd "$WT" && "$AGENT_LOOPS_DIR/scripts/specialist-review.sh" \
   --git "$BASE" --prior-review "$PREV_REVIEW" --output "$(pwd)/$REVIEW_DIR")
 ```
 
-### 5. Triage and remediate
+### 6. Triage and remediate
 
 Read `references/remediation-prompt.md`. Write the findings you are forwarding
 to `.agents/grok/<slug>/remediate-<N>.md`, then dispatch again:
@@ -240,7 +292,10 @@ REPORT=$("$SKILL_DIR/scripts/grok-dispatch.sh" \
 The script resumes grok's original session automatically. It knows the session
 ID from `state.json`; you never pass it.
 
-### 6. Land and commit
+Rerun `grok-verify.sh` after every remediation cycle before asking the reviewer
+to re-review the lane.
+
+### 7. Land and commit
 
 ```bash
 "$SKILL_DIR/scripts/grok-worktree.sh" land fix-token-refresh --dry-run
@@ -255,11 +310,15 @@ Run the project's tests and the lint gate against the landed change before
 committing. grok ran them in the worktree if the spec said to, but the landed
 result is a merge of grok's diff into a tree that may have moved.
 
+When multiple lanes land, run the full integrated checks and one independent
+review over the combined source diff. Passing isolated checks does not prove
+that the lanes work together.
+
 Apply the Fast Text Self-Review Gate from `agent-loops` to the commit message
 and to any human-facing text grok wrote. grok loads your global rules, so its
 prose usually starts close. Run the gate anyway.
 
-### 7. Tear down
+### 8. Tear down
 
 ```bash
 "$SKILL_DIR/scripts/grok-worktree.sh" remove fix-token-refresh
@@ -284,6 +343,11 @@ report, every review, and the cost.
   cycle-<N>.stderr.log             grok's stderr
   remediate-<N>.md                 findings you forwarded
   reviews/review-<timestamp>.md    review artifacts
+  verification/
+    evidence-cycle-<N>.md          independently collected verification summary
+    changed-files-cycle-<N>.txt    actual changed paths
+    diff-cycle-<N>.patch           actual binary-capable diff
+    check-<N>-<M>.log              fresh command output
   landed.patch                     exactly what went into the working tree
 ```
 
@@ -302,7 +366,7 @@ Three independent layers, in decreasing order of how much you should trust them.
 Nothing it does reaches your working tree until you run `land`. This is the
 layer that actually contains a bad run.
 
-**Deny rules.** `grok-dispatch.sh` blocks `git push`, `git commit`, `git reset`,
+**Deny rules.** `grok-dispatch.sh` blocks `git push`, `git commit`, `git add`, `git reset`,
 `git rebase`, `git worktree`, `cortex git`, and `sudo`. These are enforced by
 the CLI and override `--always-approve`, verified by watching a denied
 `git push` fail. Add more with `--deny`, repeatable.
@@ -332,6 +396,16 @@ saves a whole remediation cycle.
 
 **Reviewing after a failed dispatch.** `stopReason` other than `end_turn` means
 the diff is partial. The findings will be about unfinished code.
+
+**Trusting the worker report.** A polished report can still be wrong. Check the
+actual diff, owned paths, command exits, and reviewer artifact.
+
+**Letting parallel workers share files.** A shared path makes authorship and
+review evidence ambiguous. Serialize those lanes or assign the path to one
+worker.
+
+**Skipping the integrated pass.** Per-worker tests cannot detect every
+cross-lane interaction. Rerun checks and review the combined diff after landing.
 
 **Letting grok commit.** It is deny-ruled, but the deeper point is that the
 commit message is a human-facing artifact subject to the text gate and to your

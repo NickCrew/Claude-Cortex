@@ -37,6 +37,9 @@ constraint that forced the refactor. Two or three sentences.>
 - Edit only the files listed above.
 - Do not commit and do not stage. Leave changes in the working tree.
 - <build/test command the change must keep passing>
+
+## Evidence and reporting contract
+<Copy the required prompt block from references/evidence-contract.md.>
 ```
 
 ## What earns its place
@@ -50,6 +53,10 @@ nothing to aim at.
 
 **Include the build or test command.** grok can run it. If you give it a way to
 verify its own work, it uses it, and cycle 1 comes back better.
+
+**Include the evidence contract.** Read `references/evidence-contract.md` and
+copy its required prompt block into the spec. Grok's report remains a claim set,
+not proof. The orchestrator independently checks it after dispatch.
 
 **Write the out-of-scope section even when it feels obvious.** This is the
 highest-leverage part of the spec. An agent with file-edit permissions and no
@@ -88,8 +95,10 @@ One spec is one atomic commit's worth of change. Same rule as `agent-loops`, and
 for the same reasons: the review stays focused, the remediation stays scoped,
 and a bad outcome is one `git worktree remove` rather than an unpicking job.
 
-A spec that needs two "and" clauses to describe is two specs. Run them as two
-slugs, in sequence, and land each one before starting the next.
+A spec that needs two "and" clauses to describe is two specs. Use separate slugs.
+Run them in parallel only when their owned paths are disjoint and neither depends
+on the other. Read `references/multi-worker-orchestration.md` before dispatching
+more than one worker.
 
 ## Worked example
 
@@ -122,4 +131,14 @@ traceback says nothing about which config key was wrong.
 - Edit only `src/net.py`.
 - Do not commit and do not stage. Leave changes in the working tree.
 - `python -m pytest tests/unit` must still pass.
+
+## Evidence and reporting contract
+
+- Inspect a file, symbol, command, or configuration before making a claim about it.
+- Never claim that you ran a command unless you executed it in this session.
+- Never invent command output, exit codes, file contents, paths, APIs, tests, or tool results.
+- Do not simulate edits, tests, reviews, or terminal output.
+- Label anything you could not verify as `UNVERIFIED` and explain why.
+- If a required command cannot run, report `BLOCKED` with the exact command and error.
+- Finish with the Worker report structure from the evidence contract reference.
 ```

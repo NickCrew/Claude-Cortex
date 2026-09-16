@@ -4791,12 +4791,12 @@ skills:
     license: MIT
   grok-delegation:
     title: Grok Delegation
-    description: Delegate implementation work to the grok CLI running headlessly in an isolated git worktree, then orchestrate review and remediation from this session. Inverts agent-loops so grok is the implementer while you stay the orchestrator and reviewer. Covers worktree isolation, headless dispatch with enforced deny rules, session-resumed remediation cycles, the three-cycle circuit breaker, and landing grok's diff into the working tree for a `cortex git commit`. Use when handing a scoped, self-contained code change to grok instead of writing it yourself.
+    description: Orchestrate one or more Grok CLI workers for delegated implementation in isolated git worktrees, then independently verify, review, remediate, and integrate their changes. Inverts agent-loops so Grok workers implement while the current agent owns decomposition, evidence checks, review, integration, and commits. Covers disjoint multi-worker dispatch, anti-hallucination evidence contracts, enforced path and git boundaries, fresh verification commands, session-resumed remediation, and the three-cycle circuit breaker. Use when handing scoped code changes to Grok instead of writing them in the current session.
     path: grok-delegation/SKILL.md
     authors:
     - nferguson
     created: '2026-08-08'
-    updated: '2026-08-08'
+    updated: '2026-08-15'
     categories:
     - workflow
     - meta
@@ -4807,10 +4807,20 @@ skills:
     - review
     - worktree
     - orchestration
+    - multi-agent
+    - evidence
+    - verification
     - reverse-agent-loop
     version:
-      current: 1.0.0
+      current: 1.1.0
       history:
+      - version: 1.1.0
+        date: '2026-08-15'
+        notes: Added multi-worker orchestration and independent evidence gates
+        changes:
+        - Disjoint path ownership and integration gates for parallel Grok workers
+        - Required worker evidence contract that forbids invented or simulated results
+        - Independent verifier for diffs, path scope, command exits, and worker commits
       - version: 1.0.0
         date: '2026-08-08'
         notes: Initial release inverting agent-loops for a delegated implementer
@@ -4818,7 +4828,8 @@ skills:
         - Disposable git worktree isolation with land and teardown lifecycle
         - Headless grok dispatch with enforced deny rules and session-resumed cycles
         - Reuses agent-loops specialist-review.sh as the independent reviewer
-    dependencies: []
+    dependencies:
+    - agent-loops
     status: active
     license: MIT
 statistics:

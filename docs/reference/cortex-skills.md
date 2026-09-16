@@ -15,7 +15,7 @@ framework, and define how Cortex itself wants you to work.
 | Skill | Category | Use when |
 |-------|----------|----------|
 | [`agent-loops`](#agent-loops) | Implementation | Starting any implementation task |
-| [`grok-delegation`](#grok-delegation) | Implementation | Handing a scoped change to grok instead of writing it |
+| [`grok-delegation`](#grok-delegation) | Implementation | Delegating scoped lanes to one or more Grok workers |
 | [`atomic-commits`](#atomic-commits) | Implementation | Working tree has mixed uncommitted work |
 | [`multi-llm-consult`](#multi-llm-consult) | Implementation | Second opinion from Gemini / Codex / Qwen |
 | [`verification-before-completion`](#verification-before-completion) | Implementation | About to claim work is done |
@@ -60,18 +60,20 @@ implementer agent.
 
 ### `grok-delegation`
 
-**Hand implementation to the grok CLI and orchestrate the review yourself.**
+**Delegate implementation to one or more Grok CLI workers and verify every lane.**
 
-Runs `agent-loops` backwards. grok writes the code headlessly in a disposable
-git worktree while you write the spec, run the independent review, triage the
-findings, and own the commit. Bundles worktree lifecycle and dispatch scripts,
-reuses `agent-loops`' `specialist-review.sh` as the reviewer, and inherits its
-severity model and three-cycle circuit breaker. Enforced deny rules keep grok
-away from commits, pushes, and history rewrites; nothing reaches your working
-tree until you land it.
+Runs `agent-loops` backwards. Each Grok worker writes code headlessly in its own
+disposable git worktree while the orchestrator owns task decomposition, file
+ownership, evidence checks, independent review, and integration. A required
+worker reporting contract forbids invented commands and simulated results. The
+orchestrator still treats that report only as claims, then uses a separate
+verifier to inspect the actual diff, enforce path scope, rerun commands, and
+preserve logs. Enforced deny rules keep Grok away from commits, pushes, and
+history rewrites. Nothing reaches the main working tree until its lane passes.
 
-**Use when:** A change is specifiable in writing without a conversation, and
-you would rather spend your context reviewing it than writing it.
+**Use when:** One or more atomic changes are specifiable in writing. Parallel
+lanes must have disjoint owned paths and no dependency. The integrated result
+gets a fresh test and review pass after all accepted lanes land.
 
 ---
 

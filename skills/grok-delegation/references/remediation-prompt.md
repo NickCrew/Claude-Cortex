@@ -30,7 +30,14 @@ Fix: <the reviewer's suggested direction>
 "helpfully" fixing them anyway.>
 
 Report which findings you fixed and how. Do not commit.
+
+## Evidence and reporting contract
+<Copy the required prompt block from references/evidence-contract.md.>
 ```
+
+Keep the evidence block in every cycle. A resumed session remembers the original
+instructions, but repeating this contract makes the cycle's completion report
+explicit and independently checkable.
 
 ## Triage before you forward
 
