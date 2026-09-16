@@ -84,20 +84,13 @@ These are mechanical enough to catch on a scan; deeper rhythm/structure tells li
 
 - **Tricolon reflex.** Three-item lists by default ("fast, reliable, and scalable"). If two items would do, use two. If five, use five.
 - **"This is not X — it's Y" contrastive bold.** The mirrored "Why not pure JSON: / Why not pure scriptblocks:" pattern. Delete the contrast or merge into a single sentence.
-- **Decision-stamp formality.** `**Decided 2026-05-18:**` style headers in personal notes. Real humans rarely formalize their own decisions like a court ruling.
-- **Self-narration.** Sentences that comment on what the doc is doing: "That's the dashboard's reason for existing." / "(this is where we start)". Delete and let the doc do the thing instead of describing itself.
 - **Compliment sandwich.** Soften → criticize → soften. State the criticism directly.
 - **Three consecutive sentences saying the same thing in different words.** Delete two of them.
 
 ## Banned Visual Reflexes
 
 - **ASCII art boxes for layered diagrams.** When the diagram is more than two boxes, use mermaid or just describe the layers in prose.
-- **Italicized rhetorical emphasis.** *missing*, *separately*, *on this dashboard*. Italics are for terms-of-art and titles, not tone. One per long doc, max.
 - **Bold for emphasis on every paragraph.** Bold should mark scannable structure (headers, key terms), not feeling.
-
-## Coined-Phrase Tic Check
-
-Before submitting, scan for any minted phrase repeated 3+ times across the doc. Examples seen in real artifacts: "proves the framework," "earns its place," "5-second glance." Humans usually rephrase the second or third use; models don't. Rephrase all but the first occurrence.
 
 ---
 
@@ -106,6 +99,7 @@ Before submitting, scan for any minted phrase repeated 3+ times across the doc. 
 - Catch rhythm patterns (uniform sentence length, paragraph-level parallelism, gerund cascade)
 - Catch hedging cadence and manufactured both-sidesing
 - Catch aphoristic closers and summary-of-summary endings
+- Catch self-narration, decision-stamp formality, italicized rhetorical emphasis, or the coined-phrase tic check — these need doc-wide judgment, not a single-pass scan
 - Replace voice skills like `nick-voice` — this subtracts machine fingerprints, it doesn't add personality
 
 For all of the above, use `ai-tells-review`.
