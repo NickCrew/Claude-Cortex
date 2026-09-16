@@ -1,6 +1,6 @@
 ---
 name: agent-loops
-description: Complete operational workflow for implementer agents (Codex, Gemini, etc.) making code changes and writing tests. Drives all work through atomic commits, with each loop operating on the smallest complete, reviewable change. Defines the Code Change Loop, Test Writing Loop, Lint Gate, required text self-review, and deferred finding tracking process with circuit breakers, severity levels, and escalation rules. Includes an opt-in Fast-Track Mode that tightens the circuit breakers and drops the escalation pause for speed. Requires `cortex git commit` for all commits. Includes bundled provider-aware review scripts that keep same-model shell-outs as the last resort, plus a fresh-context Codex fallback for code review and test audit. Use this skill when starting any implementation task.
+description: Complete operational workflow for implementer agents (Codex, Gemini, etc.) making code changes and writing tests. Drives all work through atomic commits, with each loop operating on the smallest complete, reviewable change. Defines the Code Change Loop, Test Writing Loop, Lint Gate, required text self-review, and deferred finding tracking process with circuit breakers, severity levels, and escalation rules. Includes an opt-in Fast-Track Mode that tightens the circuit breakers and drops the escalation pause for speed. Requires `git atomic commit` for all commits. Includes bundled provider-aware review scripts that keep same-model shell-outs as the last resort, plus a fresh-context Codex fallback for code review and test audit. Use this skill when starting any implementation task.
 keywords:
   - agent loops
   - agent workflow
@@ -170,7 +170,7 @@ Run the gate after drafting and immediately before each commit or final handoff:
 3. Fix every finding. Do not downgrade, defer, waive, or record it in issue tracking.
 4. Re-scan the revised text until no findings remain.
 5. For a commit, scan the message after drafting it. If the wording changes, scan it
-   again before running `cortex git commit`.
+   again before running `git atomic commit`.
 
 A clean text gate is required even when the test audit is skipped as trivial. Do not
 mention the scan in the commit message. Describe only the substantive change.
@@ -696,18 +696,18 @@ The question at every step is: **"What is my next atomic commit?"** — not
 
 ### Commit Rules
 
-1. **Use `cortex git commit`, not `git commit`.** Unless you have explicit user
-   approval to commit another way, always use `cortex git commit`. It stages files
+1. **Use `git atomic commit`, not `git commit`.** Unless you have explicit user
+   approval to commit another way, always use `git atomic commit`. It stages files
    and commits atomically, preventing common mistakes (staging `.`, empty messages,
-   committing directories). Use `cortex git patch` when you need to stage individual
+   committing directories). Use `git atomic patch` when you need to stage individual
    diff hunks instead of whole files.
    ```bash
-   cortex git commit "fix(parser): reject CONNECT requests with missing port" src/parser.rs tests/test_parser.rs
+   git atomic commit "fix(parser): reject CONNECT requests with missing port" src/parser.rs tests/test_parser.rs
    # For partial staging (previously: committer --patch):
-   cortex git patch --diff changes.diff "fix(parser): reject CONNECT requests" src/parser.rs
+   git atomic patch --diff changes.diff "fix(parser): reject CONNECT requests" src/parser.rs
    ```
-2. **Dirty files are OK — use `cortex git patch`.** If a file you need to commit
-   already has uncommitted changes from other work, use `cortex git patch` to commit
+2. **Dirty files are OK — use `git atomic patch`.** If a file you need to commit
+   already has uncommitted changes from other work, use `git atomic patch` to commit
    only your hunks. You do **not** need to escalate unless your changes overlap with
    the already-modified lines. If they overlap, stop and coordinate with the user.
 3. **Commit at the end of every loop.** Each loop exit (code change, test writing,
@@ -717,7 +717,7 @@ The question at every step is: **"What is my next atomic commit?"** — not
    breaks existing tests is not atomic.
 5. **Pass the text gate.** Scan all in-scope text in the commit and the proposed
    commit subject and body. Fix every finding and re-scan until
-   clean before running `cortex git commit`.
+   clean before running `git atomic commit`.
 6. **Commit messages follow Conventional Commits.** `<type>(scope): <summary>`.
    The summary should describe *what changed*, not *what you were asked to do*.
 
@@ -860,11 +860,11 @@ ENTRY: Next atomic commit from your decomposition plan.
        │                                                   │
        │                        No ──► File P2/P3 issues   │
        │                               Run tests ──► Pass? │
-       │                               Commit (cortex git commit)  │
+       │                               Commit (git atomic commit)  │
        │                               Exit loop           │
        │                                                   │
        │   No findings ──► Run tests ──► Pass?             │
-       │                   Commit (cortex git commit)               │
+       │                   Commit (git atomic commit)               │
        │                   Exit loop                        │
        │                                                   │
        ▼                                                   ▼
@@ -1077,7 +1077,7 @@ ENTRY: Code change loop has exited cleanly.
        │
        ├── All P0/P1 resolved? ──► Yes ──► File P2/P3 issues
        │                                   Run full test suite
-       │                                   Commit (cortex git commit)
+       │                                   Commit (git atomic commit)
        │                                   Exit loop ✅
        │
        └── No ──► Any P0/P1 remaining?
@@ -1180,7 +1180,7 @@ ENTRY: Test writing loop has exited cleanly.
 └──────┬───────────────┘
        │
        ├── Clean? ──► Yes ──► Run full test suite ──► Pass?
-       │                      Commit (cortex git commit)
+       │                      Commit (git atomic commit)
        │                      Exit loop ✅
        │
        └── No ──► Errors or new warnings remain
@@ -1449,7 +1449,7 @@ Use the repository's issue template when one exists. Otherwise include at least:
 - Writing implementation code — one atomic commit at a time
 - Writing test code
 - Running the full test suite before every commit
-- Using `cortex git commit` for all commits (not `git commit`) unless explicitly approved otherwise
+- Using `git atomic commit` for all commits (not `git commit`) unless explicitly approved otherwise
 - Running the text gate on every human-facing text change, each commit message, and the final handoff; fixing every finding before proceeding
 - Committing at the end of every loop exit (code change, test writing, lint gate)
 - Running `"$SKILL_DIR/scripts/specialist-review.sh" --git -- <your-files>` after implementation; on remediation cycles, scope to remediated files and pass `--prior-review "$REVIEW_FILE"`
@@ -1521,7 +1521,7 @@ These metrics help tune the loop — if you're consistently hitting 3 iterations
    │   ├── Track P2/P3 findings
    │   ├── Run tests → Pass?
    │   ├── Text gate → fix every finding → re-scan clean
-   │   └── cortex git commit "type(scope): summary" <files>
+   │   └── git atomic commit "type(scope): summary" <files>
    │       │
    │   ├── TEST WRITING LOOP
    │   │   ├── diff-test-audit → Claude audits, else non-self provider, else same-model last resort, else fresh-context Codex
@@ -1533,7 +1533,7 @@ These metrics help tune the loop — if you're consistently hitting 3 iterations
    │   │   ├── Track P2/P3 findings
    │   │   ├── Run full test suite → Pass?
    │   │   ├── Text gate → fix every finding → re-scan clean
-   │   │   └── cortex git commit "test(scope): summary" <files>
+   │   │   └── git atomic commit "test(scope): summary" <files>
    │   │       │
    │   └── LINT GATE
    │       ├── You: discover project linter
@@ -1542,7 +1542,7 @@ These metrics help tune the loop — if you're consistently hitting 3 iterations
    │       ├── You: remediate remaining issues
    │       ├── Run full test suite → Pass?
    │       ├── Text gate → fix every finding → re-scan clean
-   │       └── cortex git commit "style(scope): summary" <files>
+   │       └── git atomic commit "style(scope): summary" <files>
    │
    └── Next atomic commit (back to step 3)
        │

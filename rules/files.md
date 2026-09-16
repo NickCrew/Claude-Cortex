@@ -47,8 +47,8 @@
 - Local state files (e.g. `.active-*`, `.env.local`, editor caches)
   must be gitignored. If one is already tracked, fix the `.gitignore`
   and untrack the file in a separate, scoped commit. Use the
-  `cortex git` workflow for the untrack; escalate to the user if no
-  clean `cortex git` path exists.
+  `git atomic` workflow for the untrack; escalate to the user if no
+  clean `git atomic` path exists.
 - Treat `.gitignore` itself as a deliberate file: group entries by
   category, and add a one-line comment if the reason for an entry
   isn't obvious from the path.

@@ -1,6 +1,9 @@
 # Cortex Git Transaction Safety and Standalone CLI Plan
 
-**Status:** Implemented, release qualification pending
+**Status:** Done. Shipped as the standalone `git-atomic` CLI, not the
+`cortex-git` name used throughout this plan. The source now lives in its own
+repository at `~/source/git-atomic` (v0.6.0), installed as `git-atomic` and
+invoked as `git atomic`. Command names below are historical.
 **Created:** 2026-08-15
 **Updated:** 2026-08-27
 **Scope:** Harden the existing `cortex git` commands, then extract the proven

@@ -298,25 +298,25 @@ cortex mcp diagnose                      Diagnose all server issues
 cortex mcp snippet <name>                Generate config snippet
 ```
 
-### `cortex-git`
+### `git atomic`
 
 Safe wrappers around git that enforce atomic commits, conventional-commit shape, and other project conventions.
 
 ```
-cortex-git status --json                 Inspect transaction and recovery state
-cortex-git commit <message> <files>...   Commit complete named files
-cortex-git patch <message> <files>...    Commit allowlisted diff hunks
-cortex-git push                          Push with safety checks
-cortex-git stash {push,pop,...}          Safe stash operations
-cortex-git branch {create,switch,...}    Safe branch operations
-cortex-git worktree {add,list,remove,...} Worktree management
-cortex-git lock {status,break,recover}    Inspect and recover Cortex transactions
+git atomic status --json                 Inspect transaction and recovery state
+git atomic commit <message> <files>...   Commit complete named files
+git atomic patch <message> <files>...    Commit allowlisted diff hunks
+git atomic push                          Push with safety checks
+git atomic stash {push,pop,...}          Safe stash operations
+git atomic branch {create,switch,...}    Safe branch operations
+git atomic worktree {add,list,remove,...} Worktree management
+git atomic lock {status,break,recover}    Inspect and recover Cortex transactions
 ```
 
 Commit and patch preserve unrelated staging, run normal Git hooks, and never
-remove Git's `.git/index.lock`. `cortex git` is a temporary compatibility command.
+remove Git's `.git/index.lock`. `cortex git` is a deprecated compatibility command.
 
-`cortex-git commit` warns when the message contains "and" - heuristic for non-atomic commits, sometimes a false positive when the message accurately describes one logical change.
+`git atomic commit` warns when the message contains "and" - heuristic for non-atomic commits, sometimes a false positive when the message accurately describes one logical change.
 
 ### `cortex tmux`
 
@@ -1010,7 +1010,7 @@ brew uninstall cortex          # if Homebrew copy isn't wanted
 pipx uninstall claude-cortex   # if pipx copy isn't wanted
 ```
 
-### `cortex-git commit` warns about "and"
+### `git atomic commit` warns about "and"
 
 The warning is a heuristic for non-atomic commits. Sometimes it's a false positive (e.g., a docs change that adds a file plus credits the source). The commit still goes through. If the message accurately describes one logical change, the warning can be ignored.
 
@@ -1019,11 +1019,11 @@ The warning is a heuristic for non-atomic commits. Sometimes it's a false positi
 If a transaction reports a Cortex lock or `recovery_required`:
 
 ```
-cortex-git lock status --json
-cortex-git lock recover --confirm
+git atomic lock status --json
+git atomic lock recover --confirm
 ```
 
-Use `cortex-git lock break --confirm` only for a confirmed stale Cortex lock
+Use `git atomic lock break --confirm` only for a confirmed stale Cortex lock
 when no recovery journal is present. Cortex never removes Git's `index.lock`.
 
 ### Watch daemon issues
@@ -1045,7 +1045,7 @@ Override the log path with `CORTEX_WATCH_LOG_PATH` or `--log PATH`.
 - **Agent** - a specialized subagent persona with system prompt and tool list. Activated via `cortex agent activate`.
 - **Asset** - collective term for agents, skills, rules, hooks, and MCP definitions Cortex bundles.
 - **Asset root** - `CORTEX_ROOT`, where bundled assets live (default `~/.cortex`).
-- **Atomic commit** - one logical change per commit. Reverting it reverses a coherent unit. Enforced by `agent-loops` and `cortex-git commit`.
+- **Atomic commit** - one logical change per commit. Reverting it reverses a coherent unit. Enforced by `agent-loops` and `git atomic commit`.
 - **Auto-activation** - applies to *agents only*. Watch mode and `cortex suggest --activate` can auto-activate high-confidence agent recommendations. Skills are never auto-activated.
 - **Circuit breaker** - the cycle limit on each loop in `agent-loops`. Three for review and audit, two for lint. Triggers escalation rather than infinite remediation.
 - **Claude directory** - the resolved `.claude/` directory (`~/.claude` or a project-local `.claude/`).

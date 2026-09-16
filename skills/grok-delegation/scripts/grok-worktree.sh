@@ -28,7 +28,7 @@
 #   diff     Print grok's full diff (base..worktree, including new files).
 #   status   Print a human-readable summary of the task's state.
 #   land     Apply grok's diff into the main working tree, unstaged, so you can
-#            commit it yourself with `cortex git commit`.
+#            commit it yourself with `git atomic commit`.
 #   remove   Delete the worktree and its branch. Refuses unless the task was
 #            landed, or --force is given.
 #   list     List every grok task worktree in this repository.
@@ -38,7 +38,7 @@
 #     (intent-to-add, no content staged) and only ever touches the disposable
 #     worktree's index, never your main repository's index.
 #   - `land` deliberately leaves changes unstaged. Staging and committing are
-#     yours to do through `cortex git commit`.
+#     yours to do through `git atomic commit`.
 
 set -euo pipefail
 
@@ -274,7 +274,7 @@ cmd_land() {
   fi
 
   # Plain `git apply` leaves the index alone, which is what we want: staging is
-  # the orchestrator's job, through `cortex git commit`. Fall back to --3way
+  # the orchestrator's job, through `git atomic commit`. Fall back to --3way
   # only when context has shifted, and say so, because --3way does stage.
   local apply_mode=""
   if git -C "$REPO_ROOT" apply --check "$patch_file" 2>/dev/null; then
@@ -309,7 +309,7 @@ cmd_land() {
     "landed_patch=$patch_file"
 
   echo "Landed grok's changes into the working tree, unstaged." >&2
-  echo "Commit them yourself with: cortex git commit" >&2
+  echo "Commit them yourself with: git atomic commit" >&2
   git -C "$REPO_ROOT" apply --numstat "$patch_file"
 }
 

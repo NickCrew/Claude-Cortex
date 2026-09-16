@@ -24,7 +24,7 @@ that help most during real work:
 
 - how to prepare a feature task before you start editing files
 - how to use `cortex skills` and `cortex suggest` together without mixing them up
-- how to isolate work with `cortex-git worktree`
+- how to isolate work with `git atomic worktree`
 - how to run the work inside a tmux window
 - how to finish with review-oriented skills and an atomic commit
 
@@ -127,7 +127,7 @@ Keep the distinction clean:
 Create a worktree for the feature branch:
 
 ```bash
-cortex-git worktree add feat/my-feature --base main
+git atomic worktree add feat/my-feature --base main
 ```
 
 This gives you a clean place to work without mixing unrelated repository state
@@ -136,7 +136,7 @@ into the slice.
 If you want to inspect current worktrees first:
 
 ```bash
-cortex-git worktree list
+git atomic worktree list
 ```
 
 The worktree step is one of the highest-value habits in the whole workflow,
@@ -200,7 +200,7 @@ A practical mental model is:
 When the slice is ready, commit only the specific files you intend to ship:
 
 ```bash
-cortex-git commit "feat(scope): add feature slice" path/to/file1 path/to/file2
+git atomic commit "feat(scope): add feature slice" path/to/file1 path/to/file2
 ```
 
 This is safer than staging the whole tree because the wrapper:
@@ -217,7 +217,7 @@ loop, not as a reason to widen the first commit.
 If the branch is ready to share:
 
 ```bash
-cortex-git push
+git atomic push
 ```
 
 If the feature needs a downstream handoff instead:
@@ -239,12 +239,12 @@ A practical end-to-end flow looks like this:
 3. cortex skills context --no-write
 4. cortex suggest
 5. cortex agent activate ...
-6. cortex-git worktree add ...
+6. git atomic worktree add ...
 7. cortex tmux new ...
 8. /ctx:agent-loops
 9. /ctx:test-generation
 10. /ctx:requesting-code-review
-11. cortex-git commit ...
+11. git atomic commit ...
 ```
 
 That sequence keeps planning, context, execution, review, and Git hygiene tied

@@ -1,15 +1,15 @@
 ---
 name: atomic-commits
 description: >-
-  Use this skill when a working tree contains uncommitted changes that need to be split into a sequence of atomic commits - typically after a long session, an agent hand-off, a rebase resolution, or anytime `git status` shows mixed work that was not committed as it landed. The skill assumes the agent has fresh context and did not author most of the diff, so it treats the working tree as evidence to investigate before grouping. Optimizes for `git bisect`: each commit is the smallest buildable and deployable unit, and no smaller. Uses `cortex-git commit` for file-level commits and `cortex-git patch --diff` when unrelated changes share a file.
+  Use this skill when a working tree contains uncommitted changes that need to be split into a sequence of atomic commits - typically after a long session, an agent hand-off, a rebase resolution, or anytime `git status` shows mixed work that was not committed as it landed. The skill assumes the agent has fresh context and did not author most of the diff, so it treats the working tree as evidence to investigate before grouping. Optimizes for `git bisect`: each commit is the smallest buildable and deployable unit, and no smaller. Uses `git atomic commit` for file-level commits and `git atomic patch --diff` when unrelated changes share a file.
 keywords:
   - atomic commits
   - split commits
   - mixed working tree
   - git bisect
   - uncommitted changes
-  - cortex-git commit
-  - cortex-git patch
+  - git atomic commit
+  - git atomic patch
 ---
 
 # Atomic Commits
@@ -69,18 +69,18 @@ Map the inventory of logical changes onto a commit sequence:
 - **Formatting-only changes are their own commit, ideally first or last.** Mixing a reformat into a feature commit obscures the diff under review and confuses bisect.
 - **Docs, tests, and code touching the same change live together.** Splitting these is over-fragmentation and breaks the "deployable" half of the rule.
 
-If a single file contains hunks belonging to multiple logical changes, plan to use `cortex-git patch` (Phase 4 - hunk-level path).
+If a single file contains hunks belonging to multiple logical changes, plan to use `git atomic patch` (Phase 4 - hunk-level path).
 
 ### Phase 4 - Commit
 
 Use the right tool for the shape of the commit.
 
-#### File-level: `cortex-git commit`
+#### File-level: `git atomic commit`
 
 When every hunk in each named file belongs to the same logical change, commit the files whole:
 
 ```bash
-cortex-git commit "feat(auth): add OAuth2 device flow support" \
+git atomic commit "feat(auth): add OAuth2 device flow support" \
   src/auth/oauth_device.py tests/auth/test_oauth_device.py
 ```
 
@@ -88,7 +88,7 @@ This prepares the named files in an isolated index, publishes the commit with an
 exact ref compare-and-swap, and preserves unrelated staged content. Use this
 whenever possible because the file-level contract is easier to review.
 
-#### Hunk-level: `cortex-git patch --diff`
+#### Hunk-level: `git atomic patch --diff`
 
 When a file contains hunks that belong to *different* logical changes, isolate the hunks for one commit via a diff fed through `--diff`. The `files` positional is an allowlist - the command will refuse to commit if the diff stages anything outside that list, so name only the files this particular commit should touch.
 
@@ -99,7 +99,7 @@ Two practical ways to produce the diff:
 ```bash
 git diff -- src/auth/oauth_device.py > ~/tmp/commit-1.diff
 # edit ~/tmp/commit-1.diff in place: delete hunks that don't belong in this commit
-cortex-git patch "fix(auth): reject device codes after expiry" \
+git atomic patch "fix(auth): reject device codes after expiry" \
   --diff ~/tmp/commit-1.diff src/auth/oauth_device.py
 ```
 
@@ -108,15 +108,15 @@ cortex-git patch "fix(auth): reject device codes after expiry" \
 ```bash
 git diff -- src/auth/oauth_device.py \
   | filter-hunks-script \
-  | cortex-git patch "fix(auth): reject device codes after expiry" \
+  | git atomic patch "fix(auth): reject device codes after expiry" \
       --diff - src/auth/oauth_device.py
 ```
 
 After each hunk-level commit, the remaining hunks for that file stay in the working tree, ready to be committed (whole or split again) by the next call.
 
 If a command returns exit code 2 or reports `recovery_required`, stop creating
-commits. Inspect `cortex-git lock status --json`, then run
-`cortex-git lock recover --confirm` only after checking the journal paths and
+commits. Inspect `git atomic lock status --json`, then run
+`git atomic lock recover --confirm` only after checking the journal paths and
 HEAD values. Cortex never removes Git's own `index.lock`.
 
 **Strongly prefer hunk-level commits over bundling unrelated changes.** Two bug fixes in the same file should not share a commit. The hunk-level path is the right tool, not a last resort.
@@ -163,7 +163,7 @@ When uncertain about a grouping call, use these defaults:
 | Bug fix + its regression test | One commit |
 | New feature + its unit tests | One commit |
 | New feature + integration tests + docs | One commit if tightly coupled; split docs only if substantial |
-| Two unrelated bug fixes, same file | Two commits via `cortex-git patch` |
+| Two unrelated bug fixes, same file | Two commits via `git atomic patch` |
 | Refactor that enables a feature | Two commits: refactor first, then feature |
 | Lockfile change | Bundled with the dependency edit that caused it |
 | Generated file (codegen, schema, types) | Bundled with the source change that regenerates it |
@@ -175,7 +175,7 @@ When uncertain about a grouping call, use these defaults:
 ## Pitfalls to Avoid
 
 - **Don't commit dirty files you didn't author** without checking with the user first. If `git status` shows changes outside the scope you were asked to handle, surface them rather than sweeping them in.
-- **Don't use `git add` directly.** It bypasses Cortex's safety checks. Use `cortex-git commit` or `cortex-git patch`.
+- **Don't use `git add` directly.** It bypasses Cortex's safety checks. Use `git atomic commit` or `git atomic patch`.
 - **Don't use `git reset --hard`, `git checkout --`, or `git stash drop`** to "clean up" - these destroy uncommitted work. If a state is confusing, investigate rather than reset.
 - **Don't break the build to make commits smaller.** A commit that fails to compile is worse than a commit that bundles two related changes. Add a stub if needed and remove it in a follow-up.
 - **Don't separate a fix from its test.** If `bisect` lands on the fix and the test is in a later commit, the bisect tool can't validate the fix actually worked at that point.

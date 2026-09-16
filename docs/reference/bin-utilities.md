@@ -160,8 +160,8 @@ Lightweight Chrome DevTools helpers using Puppeteer. Drives Chrome directly via 
 
 ## committer
 
-Deprecated compatibility wrapper for `cortex-git commit` and
-`cortex-git patch`. The wrapper no longer implements staging or lock handling.
+Deprecated compatibility wrapper for `git atomic commit` and
+`git atomic patch`. The wrapper no longer implements staging or lock handling.
 
 ### Usage
 
@@ -171,16 +171,16 @@ committer [--patch diff-file] "commit message" file1 [file2 ...]
 
 ### Behavior
 
-The wrapper delegates to `cortex-git` when installed, then falls back to the
-temporary `cortex git` compatibility command. It never removes Git's
-`index.lock`. Use `cortex-git lock status --json` and
-`cortex-git lock break --confirm` for owner-aware Cortex lock handling.
+The wrapper delegates to `git atomic` when installed, then falls back to the
+deprecated `cortex git` compatibility command. It never removes Git's
+`index.lock`. Use `git atomic lock status --json` and
+`git atomic lock break --confirm` for owner-aware Cortex lock handling.
 
 ### Options
 
 | Option | Description |
 |--------|-------------|
-| `--patch PATH` | Delegate to `cortex-git patch --diff PATH` |
+| `--patch PATH` | Delegate to `git atomic patch --diff PATH` |
 
 ### Examples
 

@@ -65,7 +65,7 @@ EXTRA_DENY=()
 
 # grok inherits the user's global rules, but rules are advice and deny rules are
 # enforcement. Keep history and remotes out of a delegated agent's reach: the
-# orchestrator lands and commits the work through `cortex git commit`.
+# orchestrator lands and commits the work through `git atomic commit`.
 DEFAULT_DENY=(
   'Bash(git push:*)'
   'Bash(git commit:*)'

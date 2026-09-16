@@ -6,9 +6,9 @@
 
 ## CLI
 
-- For git commits, use `cortex git commit` (files) and `cortex git
+- For git commits, use `git atomic commit` (files) and `git atomic
   patch` (hunks). Commit policy lives in `git-rules.md`. **If a
-  `cortex git` sub-command is not available, fails, or lacks
+  `git atomic` sub-command is not available, fails, or lacks
   capabilities, escalate to the user; do not work around with other
   git commands.**
 - Use `trash` to delete files. This moves them to `~/.Trash` where

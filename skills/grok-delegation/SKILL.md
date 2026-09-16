@@ -74,7 +74,7 @@ Run this once per session and reuse both variables.
 | **Reviewer** | Claude, Gemini, or Codex | `agent-loops/scripts/specialist-review.sh` |
 | **Triager** | You | Decide which findings go back to grok, which get tracked |
 | **Remediator** | grok, same session | `grok-dispatch.sh` with the findings |
-| **Committer** | You | `cortex git commit`, after landing |
+| **Committer** | You | `git atomic commit`, after landing |
 
 Grok never commits. It never pushes. It never touches your main working tree.
 Each of those is a deny rule or a worktree boundary, enforced by the tool
@@ -127,7 +127,7 @@ ENTRY: A change specifiable as one atomic commit.
 │ 4. REVIEW          │  specialist-review.sh --git <base-sha>
 └─────────┬──────────┘  Run from inside the worktree. Do not review it yourself.
           │
-          ├── P0/P1 findings? ── No ──► Track P2/P3 ──► LAND ──► cortex git commit
+          ├── P0/P1 findings? ── No ──► Track P2/P3 ──► LAND ──► git atomic commit
           │                                                       ──► REMOVE ──► exit
           ▼
          Yes
@@ -303,7 +303,7 @@ to re-review the lane.
 ```
 
 `land` applies grok's diff into your main working tree and leaves it unstaged.
-Staging and committing stay yours, through `cortex git commit`, because the
+Staging and committing stay yours, through `git atomic commit`, because the
 commit is your work product and the message is your voice.
 
 Run the project's tests and the lint gate against the landed change before
@@ -367,7 +367,7 @@ Nothing it does reaches your working tree until you run `land`. This is the
 layer that actually contains a bad run.
 
 **Deny rules.** `grok-dispatch.sh` blocks `git push`, `git commit`, `git add`, `git reset`,
-`git rebase`, `git worktree`, `cortex git`, and `sudo`. These are enforced by
+`git rebase`, `git worktree`, `git atomic`, and `sudo`. These are enforced by
 the CLI and override `--always-approve`, verified by watching a denied
 `git push` fail. Add more with `--deny`, repeatable.
 

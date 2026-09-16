@@ -49,7 +49,7 @@ is delegated, `atomic-commits` shapes how work lands in git,
 Drives all work through atomic commits — each loop operates on the smallest
 complete, reviewable change. Defines the Code Change Loop, Test Writing Loop,
 Lint Gate, and Issue Filing process with circuit breakers, severity levels, and
-escalation rules. Requires `cortex git commit` for all commits. Bundles
+escalation rules. Requires `git atomic commit` for all commits. Bundles
 provider-aware review scripts that keep same-model shell-outs as the last
 resort, plus a fresh-context Codex fallback for code review and test audit.
 
@@ -85,8 +85,8 @@ Used after a long session, an agent hand-off, a rebase resolution, or any time
 `git status` shows mixed work that wasn't committed as it landed. Treats the
 working tree as evidence to investigate before grouping. Optimizes for
 `git bisect`: each commit is the smallest buildable and deployable unit, and
-no smaller. Uses `cortex git commit` for file-level commits and
-`cortex git patch --diff` when unrelated changes share a file.
+no smaller. Uses `git atomic commit` for file-level commits and
+`git atomic patch --diff` when unrelated changes share a file.
 
 **Use when:** The working tree has accumulated more than one logical group of
 changes that need to land as separate commits.
