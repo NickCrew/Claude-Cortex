@@ -2181,6 +2181,23 @@
       "confidence": 0.8
     },
     {
+      "name": "risk-tiered-review",
+      "path": "risk-tiered-review",
+      "description": "Use when deciding how much review and testing a change needs before committing or opening a PR. Classifies a change into Tier A (local), Tier B (behavioral), or Tier C (controlled) risk, defines what a review packet contains, runs exactly one bounded review pass after implementation and testing, and sets the test-balance and outside-LLM policy. Trigger on \"how much review does this need,\" \"what tier is this change,\" \"do I need a review packet,\" \"is this test enough,\" or before closing out a change that touches auth, migrations, evidence semantics, or durable writes.",
+      "keywords": [
+        "P0 P1 findings",
+        "bounded review pass",
+        "outside models",
+        "review packet",
+        "review scope",
+        "risk tier",
+        "test balance",
+        "tier A tier B tier C"
+      ],
+      "file_patterns": [],
+      "confidence": 0.8
+    },
+    {
       "name": "root-cause-tracing",
       "path": "root-cause-tracing",
       "description": "Use when a symptom is observed at a distance from its source - a bad value, wrong state, or failure whose origin is upstream across calls, services, queues, databases, jobs, or deployments - and you need to trace backward through that chain to find the trigger, mechanism, and contributing conditions rather than patching where the symptom surfaced",
