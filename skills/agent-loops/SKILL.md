@@ -403,9 +403,11 @@ runs in. Rows carry tokens, cost, wall time, severity counts, verdict, and cycle
     `guidance` (a hint or a correction), `rescue` (the human fixed what the loop
     could not), `takeover` (the human finished the work). Defaults to `none`, so
     record it honestly rather than by omission.
-  - `--disagreements N` counts accepted findings that only one reviewer raised in
-    a dual-model loop. This is the number that says whether cross-model review is
-    earning its premium, so record it whenever a secondary provider ran.
+  - `--disagreements N` counts the solo findings that survived triage: findings
+    only one reviewer raised that turned out to be real. The synthesizer already
+    records how far the two reviewers diverged; this records how much of that
+    divergence was worth paying for, which only the agent knows. Record it
+    whenever a secondary provider ran.
   - `--breaker-fired --breaker-reason "<reason>"` whenever the circuit breaker
     tripped. The reason is free text and is worth writing precisely: a breaker
     that fires on the same recurring finding says something different about a
@@ -413,6 +415,20 @@ runs in. Rows carry tokens, cost, wall time, severity counts, verdict, and cycle
 - Costs are a floor, not an exact figure: Claude reports `total_cost_usd`, Codex
   reports tokens only. A summary covering a provider that reports no cost prints
   `$X.XX+`.
+- When a secondary provider runs, the synthesized artifact carries a
+  `### Reviewer Agreement` section comparing the two reviews finding by finding,
+  and the ledger reads those numbers back automatically. `report` shows them as
+  `solo%`, how far the two reviewers diverged, against `confirmed`, how much of
+  that divergence survived triage. A second model that diverges constantly but is
+  never confirmed is generating noise; one that diverges rarely and is confirmed
+  every time is catching what the first missed.
+  - The comparison matches on file, then line proximity and title similarity. It
+    is a heuristic over free text, deliberately tuned to under-merge, so `agreed`
+    is a floor and the solo counts are a ceiling. Treat a solo finding as real
+    only after triaging it.
+  - Because the comparison deduplicates, the synthesized `### Summary` counts
+    unique findings. A defect both reviewers raised is counted once, at the
+    higher of the two severities, rather than twice.
 - `report` charges every task's spend, including retries, redone cycles, and
   tasks that never passed, against the tasks that did pass. Cost per verified
   success is therefore total spend over accepted tasks, not the average cost of

@@ -797,3 +797,117 @@ def test_close_rejects_an_outcome_outside_the_vocabulary(ledger: Path) -> None:
                 "probably-fine",
             ]
         )
+
+
+# --- Cross-model agreement ----------------------------------------------------
+
+
+AGREEMENT_ARTIFACT = """## Code Review: dual reviewer synthesis
+
+**Iteration:** 1 of 3
+
+### Findings
+_No findings._
+
+### Summary
+- P0: 2 findings (MUST fix)
+- P1: 1 findings (MUST fix)
+- P2: 0 findings (file issues)
+- P3: 0 findings (file issues)
+- **Verdict:** BLOCKED
+
+### Reviewer Agreement
+
+- Agreed findings: 1
+- Raised only by claude: 2 (P1-001, P2-001)
+- Raised only by codex: 1 (P0-001)
+- Severity conflicts: 1
+"""
+
+
+@pytest.mark.unit
+def test_parse_artifact_reads_the_agreement_block(tmp_path: Path) -> None:
+    path = tmp_path / "synth.md"
+    path.write_text(AGREEMENT_ARTIFACT, encoding="utf-8")
+    parsed = metrics.parse_artifact(path)
+    assert parsed["agreed_findings"] == 1
+    assert parsed["solo_findings"] == 3
+    assert parsed["severity_conflicts"] == 1
+    # The agreement block must not disturb the severity counts beside it.
+    assert parsed["findings"] == {"P0": 2, "P1": 1, "P2": 0, "P3": 0}
+
+
+@pytest.mark.unit
+def test_a_single_reviewer_artifact_carries_no_agreement_fields(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "solo.md"
+    path.write_text(
+        AGREEMENT_ARTIFACT.split("### Reviewer Agreement")[0], encoding="utf-8"
+    )
+    parsed = metrics.parse_artifact(path)
+    assert "agreed_findings" not in parsed
+    assert "solo_findings" not in parsed
+
+
+@pytest.mark.unit
+def test_agreement_counts_mark_the_task_dual_reviewed() -> None:
+    rows = [
+        _invocation(task="T-A", agreed_findings=1, solo_findings=3),
+        _close(task="T-A"),
+    ]
+    (task,) = metrics.build_tasks(rows)
+    assert task["dual_reviewed"] is True
+    assert task["agreed_findings"] == 1
+    assert task["solo_findings"] == 3
+
+
+@pytest.mark.unit
+def test_agreement_is_taken_at_its_maximum_not_summed_across_rows() -> None:
+    """Primary and secondary rows can both carry the same synthesis figures."""
+    rows = [
+        _invocation(task="T-A", role="primary", agreed_findings=2, solo_findings=3),
+        _invocation(task="T-A", role="secondary", agreed_findings=2, solo_findings=3),
+        _close(task="T-A"),
+    ]
+    (task,) = metrics.build_tasks(rows)
+    assert task["agreed_findings"] == 2
+    assert task["solo_findings"] == 3
+
+
+@pytest.mark.unit
+def test_report_shows_how_much_divergence_survived_triage() -> None:
+    rows = [
+        _invocation(task="T-A", agreed_findings=1, solo_findings=4),
+        _close(task="T-A", disagreements=1),
+    ]
+    overall = metrics.report(rows, "task-class")["overall"]
+    # Four of five findings were raised by only one reviewer ...
+    assert overall["solo_rate"] == pytest.approx(0.8)
+    # ... but only one of those four turned out to be real.
+    assert overall["confirmed_solo_rate"] == pytest.approx(0.25)
+
+
+@pytest.mark.unit
+def test_cross_model_rates_are_undefined_without_a_second_reviewer() -> None:
+    rows = [_invocation(task="T-A"), _close(task="T-A")]
+    overall = metrics.report(rows, "task-class")["overall"]
+    assert overall["solo_rate"] is None
+    assert overall["confirmed_solo_rate"] is None
+
+
+@pytest.mark.unit
+def test_report_omits_the_cross_model_block_when_nothing_was_dual_reviewed() -> None:
+    rows = [_invocation(task="T-A"), _close(task="T-A")]
+    text = metrics.format_report(metrics.report(rows, "task-class"), "test")
+    assert "Cross-model review" not in text
+
+
+@pytest.mark.unit
+def test_report_shows_the_cross_model_block_when_a_second_reviewer_ran() -> None:
+    rows = [
+        _invocation(task="T-A", agreed_findings=1, solo_findings=2),
+        _close(task="T-A", disagreements=1),
+    ]
+    text = metrics.format_report(metrics.report(rows, "task-class"), "test")
+    assert "Cross-model review" in text

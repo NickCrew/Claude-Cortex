@@ -115,6 +115,9 @@ def repo_context() -> dict[str, str]:
 _SUMMARY_RE = re.compile(r"^- (P[0-3]): (\d+) findings?", re.MULTILINE)
 _VERDICT_RE = re.compile(r"^- \*\*Verdict:\*\* (.+?)\s*$", re.MULTILINE)
 _ITERATION_RE = re.compile(r"^\*\*Iteration:\*\* (\d+) of (\d+)", re.MULTILINE)
+_AGREED_RE = re.compile(r"^- Agreed findings: (\d+)\s*$", re.MULTILINE)
+_SOLO_RE = re.compile(r"^- Raised only by [^:]+: (\d+)", re.MULTILINE)
+_CONFLICT_RE = re.compile(r"^- Severity conflicts: (\d+)\s*$", re.MULTILINE)
 
 
 def parse_artifact(path: Path) -> dict[str, Any]:
@@ -137,6 +140,16 @@ def parse_artifact(path: Path) -> dict[str, Any]:
         out["cycle"] = int(iteration.group(1))
         out["cycle_max"] = int(iteration.group(2))
 
+    # Present only on a dual-reviewer artifact. This is how much the two models
+    # diverged, before anyone judged whether the divergence was real; the count
+    # of solo findings that survived triage is recorded later by `close`.
+    agreed = _AGREED_RE.search(text)
+    if agreed:
+        out["agreed_findings"] = int(agreed.group(1))
+        out["solo_findings"] = sum(int(n) for n in _SOLO_RE.findall(text))
+        conflicts = _CONFLICT_RE.search(text)
+        if conflicts:
+            out["severity_conflicts"] = int(conflicts.group(1))
     return out
 
 
@@ -408,6 +421,9 @@ def build_tasks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "breaker": None,
                 "breaker_reason": "",
                 "disagreements": None,
+                "agreed_findings": 0,
+                "solo_findings": 0,
+                "severity_conflicts": 0,
                 "invocations": 0,
                 "retries": 0,
                 "total_input": 0,
@@ -448,6 +464,12 @@ def build_tasks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             task["retries"] += 1
         if row.get("role") == "secondary":
             task["dual_reviewed"] = True
+        # The synthesized artifact carries the comparison once per cycle; take
+        # the largest rather than summing, so a re-recorded row cannot inflate it.
+        for name in ("agreed_findings", "solo_findings", "severity_conflicts"):
+            if row.get(name) is not None:
+                task[name] = max(task[name], int(row[name]))
+                task["dual_reviewed"] = True
         tokens = row.get("tokens") or {}
         if not tokens:
             task["cost_known"] = False
@@ -494,6 +516,9 @@ def _empty_bucket() -> dict[str, Any]:
         "human_touched": 0,
         "disagreements": 0,
         "dual_reviewed": 0,
+        "agreed_findings": 0,
+        "solo_findings": 0,
+        "severity_conflicts": 0,
     }
 
 
@@ -519,6 +544,8 @@ def _fold_task(bucket: dict[str, Any], task: dict[str, Any]) -> None:
         bucket["disagreements"] += int(task["disagreements"])
     if task.get("dual_reviewed"):
         bucket["dual_reviewed"] += 1
+    for name in ("agreed_findings", "solo_findings", "severity_conflicts"):
+        bucket[name] += int(task.get(name) or 0)
 
 
 def _finish_bucket(bucket: dict[str, Any]) -> dict[str, Any]:
@@ -543,6 +570,19 @@ def _finish_bucket(bucket: dict[str, Any]) -> dict[str, Any]:
     )
     bucket["human_rate"] = (
         round(bucket["human_touched"] / bucket["tasks"], 3) if bucket["tasks"] else None
+    )
+    # How far the two reviewers diverged, and how much of that divergence turned
+    # out to be real. A high divergence that never survives triage is a second
+    # model generating noise; a low one that always survives is a second model
+    # earning its cost on the few things the first missed.
+    compared = bucket["agreed_findings"] + bucket["solo_findings"]
+    bucket["solo_rate"] = (
+        round(bucket["solo_findings"] / compared, 3) if compared else None
+    )
+    bucket["confirmed_solo_rate"] = (
+        round(bucket["disagreements"] / bucket["solo_findings"], 3)
+        if bucket["solo_findings"]
+        else None
     )
     return bucket
 
@@ -724,6 +764,31 @@ def format_report(summary: dict[str, Any], scope: str) -> str:
         lines.append(row(name, bucket))
     lines.append("-" * len(header))
     lines.append(row("ALL", overall))
+
+    if overall["dual_reviewed"]:
+        lines.append("")
+        lines.append("Cross-model review (dual-reviewer tasks only)")
+        sub = (
+            f"{label[:20]:<20} {'dual':>5} {'agreed':>7} {'solo':>5} "
+            f"{'solo%':>6} {'confirmed':>10} {'sev conflict':>13}"
+        )
+        lines.append(sub)
+        lines.append("-" * len(sub))
+        for name, bucket in summary["buckets"].items():
+            if not bucket["dual_reviewed"]:
+                continue
+            lines.append(
+                f"{name[:20]:<20} {bucket['dual_reviewed']:>5} "
+                f"{bucket['agreed_findings']:>7} {bucket['solo_findings']:>5} "
+                f"{_rate(bucket['solo_rate']):>6} "
+                f"{_rate(bucket['confirmed_solo_rate']):>10} "
+                f"{bucket['severity_conflicts']:>13}"
+            )
+        lines.append("")
+        lines.append(
+            "  solo% is how far the reviewers diverged; confirmed is how much of"
+            " that divergence survived triage (needs `close --disagreements`)."
+        )
 
     if not overall["cost_known"]:
         lines.append("")
