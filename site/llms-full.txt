@@ -318,29 +318,34 @@ remove Git's `.git/index.lock`. `cortex git` is a deprecated compatibility comma
 
 `git atomic commit` warns when the message contains "and" - heuristic for non-atomic commits, sometimes a false positive when the message accurately describes one logical change.
 
-### `cortex tmux`
+### `stagehand`
 
-Tmux window management for orchestrating multiple agents.
+Tmux window management for orchestrating multiple agents. Installs separately
+from https://github.com/NickCrew/stagehand. `cortex tmux` is the same source
+frozen at the point of extraction and is deprecated.
 
 ```
-cortex tmux list                         List windows in session
-cortex tmux sessions                     List every tmux session with attached state
-cortex tmux snapshot                     Multi-session digest with last N lines per window
-cortex tmux new <name>                   Create a new window
-cortex tmux kill <name>                  Kill a window
-cortex tmux rename <old> <new>
-cortex tmux send <window> <command>      Send command (presses Enter)
-cortex tmux say <window> <message>       Send message to TUI (text + settle + Enter, no C-c clear)
-cortex tmux type <window> <text>         Type text without pressing Enter
-cortex tmux keys <window> <keys>         Send key sequence (e.g. C-c, Enter, Up)
-cortex tmux interrupt <window>           Send Ctrl-C
-cortex tmux read [<window>] [-n N]       Capture last N lines (default 50, alias: tail)
-cortex tmux dump <window>                Dump entire scrollback
-cortex tmux status <window>              Check window exists and show last lines
-cortex tmux running <window>             Exit 0 if command running, 1 if at prompt
-cortex tmux wait <window> [--timeout N]  Wait for command to complete (default 60s)
-cortex tmux watch <window> [--pattern]   Wait for pattern to appear
-cortex tmux justfile                     Generate Justfile service targets for this project
+stagehand list                      List windows in session
+stagehand sessions                  List every tmux session with attached state
+stagehand session-new [name]        Idempotently create a session
+stagehand session-kill [name]       Kill a session and every window in it
+stagehand attach [name]             Attach, or switch-client if already inside tmux
+stagehand snapshot [--lines N]      Multi-session digest with last N lines per window
+stagehand new <window>              Create a new window
+stagehand kill <window>             Kill a window
+stagehand rename <old> <new>        Rename a window
+stagehand send <window> <command>   Send command (presses Enter)
+stagehand say <window> <message>    Send message to TUI (text + settle + Enter, no C-c)
+stagehand type <window> <text>      Type text without pressing Enter
+stagehand keys <window> <keys>      Send key sequence (e.g. C-c, Enter, Up)
+stagehand interrupt <window>        Send Ctrl-C
+stagehand read <window> [lines]     Capture last N lines (default 50, alias: tail)
+stagehand dump <window>             Dump entire scrollback
+stagehand status <window>           Check window exists and show last lines
+stagehand running <window>          Exit 0 if command running, 1 if at prompt
+stagehand wait <window> [timeout]   Wait for command to complete (default 60s)
+stagehand watch <window> [pattern]  Wait for pattern to appear (default 120s)
+stagehand justfile [--dir D]        Generate Justfile service targets for this project
 ```
 
 The `say` vs `send` distinction matters: `say` adds a settle pause before pressing Enter, which is required for debounced TUI inputs (Claude Code, Codex). `send` is for plain shells.

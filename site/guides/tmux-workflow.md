@@ -7,19 +7,24 @@ nav_order: 14
 
 # Tmux Workflow
 
-`cortex tmux` gives agents a small, scriptable control surface for named tmux
-windows. It is meant for orchestration: start work in a window, inspect output,
-wait for completion, and interrupt safely when needed.
+`stagehand` is a separately installable CLI that gives agents a small,
+scriptable control surface for named tmux windows. It is meant for
+orchestration: start work in a window, inspect output, wait for completion, and
+interrupt safely when needed. Cortex's built-in `cortex tmux` is the same source
+frozen at the point of extraction and is deprecated; prefer `stagehand`.
+
+Install it from <https://github.com/NickCrew/stagehand>.
 
 ## Session Model
 
-`cortex tmux` operates inside one tmux session:
+`stagehand` operates inside one tmux session:
 
-- if `TMUX_SESSION` is set, Cortex uses that
+- if `TMUX_SESSION` is set, it uses that
 - otherwise it derives the session name from the current directory name
 
-If the session does not exist, Cortex returns a helpful error instead of
-guessing.
+If the session does not exist, it returns a helpful error instead of guessing.
+Naming a session in `session-new` does not make that name sticky, so scripts
+working in a named session should export `TMUX_SESSION`.
 
 ### Creating, killing, and attaching to sessions
 
@@ -29,16 +34,16 @@ directory. Three commands cover the lifecycle:
 ```bash
 # Idempotently create — safe to call repeatedly, returns
 # "already exists" if the session is up
-cortex tmux session-new
-cortex tmux session-new my-project --cwd /path/to/project
+stagehand session-new
+stagehand session-new my-project --cwd /path/to/project
 
 # Kill the session and every window in it (errors loudly if missing)
-cortex tmux session-kill my-project
+stagehand session-kill my-project
 
 # Land in the session. switch-client when $TMUX is set,
 # attach-session otherwise. --window selects a starting window first.
-cortex tmux attach
-cortex tmux attach my-project --window shell
+stagehand attach
+stagehand attach my-project --window shell
 ```
 
 Two asymmetries worth knowing:
@@ -51,7 +56,7 @@ Two asymmetries worth knowing:
 
 ## What It Is For
 
-Use `cortex tmux` when you want to:
+Use `stagehand` when you want to:
 
 - create dedicated windows for build, test, review, or watch tasks
 - send commands without manually attaching to tmux
@@ -69,15 +74,15 @@ without mixing their output together.
 List windows:
 
 ```bash
-cortex tmux list
+stagehand list
 ```
 
 Create a new window. By default the window starts in your current
 working directory; pass `--cwd` to override it:
 
 ```bash
-cortex tmux new review
-cortex tmux new api-server --cwd /path/to/api
+stagehand new review
+stagehand new api-server --cwd /path/to/api
 ```
 
 Without `--cwd`, tmux falls back to whatever directory the *server*
@@ -87,13 +92,13 @@ Rename a window after an agent claims it, so `sessions` and
 `snapshot` stay readable:
 
 ```bash
-cortex tmux rename review Claude-Review
+stagehand rename review Claude-Review
 ```
 
 Kill a window when the task is done:
 
 ```bash
-cortex tmux kill review
+stagehand kill review
 ```
 
 ## Sending Commands vs Typing Text
@@ -101,29 +106,29 @@ cortex tmux kill review
 Run a command and press Enter:
 
 ```bash
-cortex tmux send review "pytest -m unit"
+stagehand send review "pytest -m unit"
 ```
 
 Type text without submitting it:
 
 ```bash
-cortex tmux type review "pytest -m unit -k export"
+stagehand type review "pytest -m unit -k export"
 ```
 
 Send a key sequence directly:
 
 ```bash
-cortex tmux keys review C-c
-cortex tmux keys review Up Enter
+stagehand keys review C-c
+stagehand keys review Up Enter
 ```
 
 Or use the explicit interrupt helper:
 
 ```bash
-cortex tmux interrupt review
+stagehand interrupt review
 ```
 
-One important behavior: `cortex tmux send` sends `Ctrl-C` first to clear any
+One important behavior: `stagehand send` sends `Ctrl-C` first to clear any
 partial input before it submits the new command. That makes it safer for agent
 automation than blindly typing into a possibly half-edited shell line.
 
@@ -133,7 +138,7 @@ automation than blindly typing into a possibly half-edited shell line.
 Code, Codex, vim, fzf — use `say`:
 
 ```bash
-cortex tmux say claude-frontend "what's your progress on the login form?"
+stagehand say claude-frontend "what's your progress on the login form?"
 ```
 
 `say` differs from `send` in two important ways:
@@ -149,7 +154,7 @@ cortex tmux say claude-frontend "what's your progress on the login form?"
 If a TUI is twitchy on a slow box, raise the settle:
 
 ```bash
-cortex tmux say claude-frontend "..." --settle 1.0
+stagehand say claude-frontend "..." --settle 1.0
 ```
 
 Quick mental model:
@@ -164,9 +169,9 @@ Quick mental model:
 All targeting subcommands accept `window.pane` syntax for split panes:
 
 ```bash
-cortex tmux say claude-frontend.0 "..."   # left pane
-cortex tmux send build.1 "cargo test"      # right pane
-cortex tmux read claude-frontend.2 50      # third pane
+stagehand say claude-frontend.0 "..."   # left pane
+stagehand send build.1 "cargo test"      # right pane
+stagehand read claude-frontend.2 50      # third pane
 ```
 
 Only the window-name half is validated; the pane number is forwarded
@@ -178,20 +183,20 @@ because the parser only treats purely numeric suffixes as pane indices.
 Read the last lines from a window:
 
 ```bash
-cortex tmux read review
-cortex tmux read review 100
+stagehand read review
+stagehand read review 100
 ```
 
 Dump the entire scrollback buffer:
 
 ```bash
-cortex tmux dump review
+stagehand dump review
 ```
 
 Get a compact status view:
 
 ```bash
-cortex tmux status review
+stagehand status review
 ```
 
 `status` is useful when you want a lightweight "does this window exist and what
@@ -203,7 +208,7 @@ did it print most recently?" check.
 on the box:
 
 ```bash
-cortex tmux sessions
+stagehand sessions
 ```
 
 ```text
@@ -215,9 +220,9 @@ For a deeper view — every session, every window, with the last N lines
 of output per window — use `snapshot`:
 
 ```bash
-cortex tmux snapshot
-cortex tmux snapshot --lines 30
-cortex tmux snapshot --session main
+stagehand snapshot
+stagehand snapshot --lines 30
+stagehand snapshot --session main
 ```
 
 ```text
@@ -239,7 +244,7 @@ now?" in one read.
 Check whether the window looks busy:
 
 ```bash
-cortex tmux running review
+stagehand running review
 ```
 
 This exits with status `0` when a command appears to be running and `1` when
@@ -248,15 +253,15 @@ the pane looks idle at a shell prompt.
 Wait for the command to finish:
 
 ```bash
-cortex tmux wait review
-cortex tmux wait review 180
+stagehand wait review
+stagehand wait review 180
 ```
 
 Watch for a specific pattern:
 
 ```bash
-cortex tmux watch review "FAILED"
-cortex tmux watch review "Build succeeded" --timeout 300
+stagehand watch review "FAILED"
+stagehand watch review "Build succeeded" --timeout 300
 ```
 
 If you call `watch` without a pattern, it waits for the prompt to return.
@@ -267,48 +272,48 @@ A reliable workflow looks like this:
 
 ```bash
 # create a dedicated window
-cortex tmux new review
+stagehand new review
 
 # start the job
-cortex tmux send review "pytest -m unit"
+stagehand send review "pytest -m unit"
 
 # follow along without attaching
-cortex tmux read review 80
+stagehand read review 80
 
 # wait for completion
-cortex tmux wait review 180
+stagehand wait review 180
 
 # inspect the tail again
-cortex tmux status review
+stagehand status review
 ```
 
 For watch-mode or dev servers, use pattern-based watching instead:
 
 ```bash
-cortex tmux new docs
-cortex tmux send docs "bundle exec jekyll serve --livereload"
-cortex tmux watch docs "Server address:"
+stagehand new docs
+stagehand send docs "bundle exec jekyll serve --livereload"
+stagehand watch docs "Server address:"
 ```
 
 For a multi-agent orchestration loop, combine `snapshot` and `say`:
 
 ```bash
 # 1. See who's on the box
-cortex tmux snapshot --lines 5
+stagehand snapshot --lines 5
 
 # 2. Pick a window and check it's still active
-cortex tmux running claude-frontend && \
-  cortex tmux say claude-frontend "status update please?"
+stagehand running claude-frontend && \
+  stagehand say claude-frontend "status update please?"
 
 # 3. Wait a beat, then read the response
 sleep 8
-cortex tmux read claude-frontend 30
+stagehand read claude-frontend 30
 ```
 
 ## When To Prefer Raw Tmux
 
 Use raw tmux when you need full layout management — splitting new
-panes, resizing, or attaching interactively. `cortex tmux` can drive
+panes, resizing, or attaching interactively. `stagehand` can drive
 existing split panes via `window.pane` syntax but won't create them
 for you. For day-to-day automation against named windows it remains
 the more stable control plane.

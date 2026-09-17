@@ -8,7 +8,7 @@
 #      matches the dev's normal shell, not whatever zsh inherits from tmux.
 #   3. Provide sensible env defaults (override from the parent shell).
 #   4. Exec the actual service command — let it own stdout/stderr so
-#      `cortex tmux read` shows the real process output.
+#      `stagehand read` shows the real process output.
 #
 # Keep the env-bootstrap logic here, NOT in the justfile. The justfile
 # should be portable across machines; this script is where machine-specific
@@ -44,7 +44,7 @@ cd "$ROOT_DIR"
 
 # ── Launch ─────────────────────────────────────────────────────────
 # Replace with the actual service command. Use `exec` so the script's PID
-# becomes the service's PID — `cortex tmux running` then reflects the
+# becomes the service's PID — `stagehand running` then reflects the
 # real process state, not the wrapper's.
 
 exec {{SERVICE_CMD}}

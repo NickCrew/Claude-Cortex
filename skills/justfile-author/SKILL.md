@@ -17,8 +17,13 @@ keywords:
 
 Generate a justfile (and matching Makefile + tx-start helpers) following Nick's
 project conventions: zsh shell, DRY parameterized helpers, svc-* tmux service
-family wired through `cortex tmux`, and standard quality recipes
+family wired through `stagehand`, and standard quality recipes
 (`build`, `lint`, `dev`, `test`, `typecheck`, `ci`, `clean`).
+
+The generated `svc-*` recipes shell out to `stagehand`, so it has to be on
+PATH wherever they run. Install it from
+<https://github.com/NickCrew/stagehand>. Justfiles generated before the
+switch call the deprecated `cortex tmux` and keep working unchanged.
 
 ## When to use this skill
 
@@ -182,7 +187,7 @@ These rules apply to every justfile produced by this skill:
 - Inlining the tmux logic in every `svc-*` recipe. Use the `_svc-start`
   helper instead.
 - Calling `tmux capture-pane`, `tmux kill-window`, etc. directly. Always
-  go through `cortex tmux`.
+  go through `stagehand`.
 - Putting nvm/asdf activation in the justfile. That belongs in the
   `tx-start-*.sh` wrapper.
 - Adding a `lint` recipe when the project has no linter configured. Omit
@@ -203,5 +208,5 @@ These rules apply to every justfile produced by this skill:
 - `references/recipes-rust.md` — cargo recipes.
 - `references/recipes-python.md` — uv/poetry/pip recipes.
 - `references/recipes-go.md` — go recipes.
-- `references/service-patterns.md` — svc-* family, cortex tmux CLI,
+- `references/service-patterns.md` — svc-* family, stagehand CLI,
   internal helper pattern.

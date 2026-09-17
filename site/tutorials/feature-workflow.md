@@ -147,7 +147,7 @@ especially if you expect parallel work or a long-running branch.
 Create a named window rooted in the worktree directory:
 
 ```bash
-cortex tmux new feature --cwd path/to/worktree
+stagehand new feature --cwd path/to/worktree
 ```
 
 `--cwd` is the important bit - without it, tmux starts new windows in
@@ -157,14 +157,14 @@ the worktree you just made.
 Kick off a long-running task directly:
 
 ```bash
-cortex tmux send feature "pytest -m unit"
+stagehand send feature "pytest -m unit"
 ```
 
 Inspect output without attaching:
 
 ```bash
-cortex tmux read feature 80
-cortex tmux wait feature 180
+stagehand read feature 80
+stagehand wait feature 180
 ```
 
 This keeps the task runtime isolated the same way the worktree keeps the Git
@@ -240,7 +240,7 @@ A practical end-to-end flow looks like this:
 4. cortex suggest
 5. cortex agent activate ...
 6. git atomic worktree add ...
-7. cortex tmux new ...
+7. stagehand new ...
 8. /ctx:agent-loops
 9. /ctx:test-generation
 10. /ctx:requesting-code-review

@@ -184,8 +184,8 @@ Code's emphasis on developer experience, local-first architecture, and reasoning
 **License:** MIT License
 **Inspiration:**
 
-- Send-and-settle timing pattern for delivering messages to TUIs (`cortex tmux say`) — the upstream project's `send-claude-message.sh` documented why text and Enter must be separate `send-keys` calls with a settle pause when the target is a debounced input box (Claude Code, Codex, etc.).
-- Multi-session "what is every agent doing right now?" digest (`cortex tmux snapshot`) — modelled on the orchestrator's `create_monitoring_snapshot()` pattern.
+- Send-and-settle timing pattern for delivering messages to TUIs (`stagehand say`) — the upstream project's `send-claude-message.sh` documented why text and Enter must be separate `send-keys` calls with a settle pause when the target is a debounced input box (Claude Code, Codex, etc.).
+- Multi-session "what is every agent doing right now?" digest (`stagehand snapshot`) — modelled on the orchestrator's `create_monitoring_snapshot()` pattern.
 - Hub-and-spoke window-naming convention documented in `docs/guides/tmux-orchestration.md` (e.g. `Claude-<role>`, `<runtime>-Dev`, `TEMP-<task>`).
 - The `-c <cwd>` window-creation gotcha and the always-capture-pane-after-send verification habit, both documented in the Tmux-Orchestrator's `CLAUDE.md` and `LEARNINGS.md`.
 

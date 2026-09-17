@@ -30,30 +30,30 @@ boilerplate lives in exactly one place.
 _svc-start window cmd: tmux-new
     @session="{{ svc_session }}"; window="{{ window }}"; cmd="{{ cmd }}"; \
     export TMUX_SESSION="$session"; \
-    if cortex tmux running "$window" >/dev/null 2>&1; then \
+    if stagehand running "$window" >/dev/null 2>&1; then \
         echo "$window is already running"; \
     else \
-        cortex tmux new "$window" --cwd "$PWD" 2>/dev/null || true; \
-        cortex tmux send "$window" "$cmd"; \
+        stagehand new "$window" --cwd "$PWD" 2>/dev/null || true; \
+        stagehand send "$window" "$cmd"; \
     fi
-    @export TMUX_SESSION="{{ svc_session }}"; cortex tmux read "{{ window }}" 20
+    @export TMUX_SESSION="{{ svc_session }}"; stagehand read "{{ window }}" 20
 ```
 
 Two non-obvious bits in this recipe:
 
-- **`cortex tmux new --cwd "$PWD"`** is *idempotent-by-failure*: it
+- **`stagehand new --cwd "$PWD"`** is *idempotent-by-failure*: it
   errors when the window already exists, but `2>/dev/null || true`
-  swallows that case, and the unconditional `cortex tmux send`
+  swallows that case, and the unconditional `stagehand send`
   afterwards delivers the command whether the window was just
   created or already there. This eliminates the explicit
   `tmux list-windows | grep` existence check earlier versions used.
-- **`export TMUX_SESSION="$session"`** keeps cortex tmux on the same
-  session that `tmux-new` created. Without this, `cortex tmux`'s
+- **`export TMUX_SESSION="$session"`** keeps stagehand on the same
+  session that `tmux-new` created. Without this, `stagehand`'s
   fallback (cwd-derived, hyphen-normalized) can resolve to a
   *different* session name than the justfile's `svc_session`
   (project-slug-derived, often underscore-normalized) when
   `TMUX_SESSION` is unset in the caller's environment. The export is
-  cheap insurance — every recipe that calls cortex tmux should do it.
+  cheap insurance — every recipe that calls stagehand should do it.
 
 A new svc recipe is a one-liner:
 
@@ -79,41 +79,41 @@ deciding whether to `svc-restart` something.
 | `svc-stop` / `svc-down` | Stop every service window. Deps: every stop recipe.   |
 | `svc-restart`           | Stop every service window, then start them all.       |
 | `svc-reset`             | Kill the whole session and recreate it (the nuke).    |
-| `svc-list`              | `cortex tmux list` — show every window.               |
+| `svc-list`              | `stagehand list` — show every window.                 |
 | `svc-status`            | Per-service status block (loop, don't grep).          |
-| `svc-read-<role>`       | Tail recent output (`cortex tmux read <window> 50`).  |
+| `svc-read-<role>`       | Tail recent output (`stagehand read <window> 50`).    |
 | `svc-session`           | Echo the session name (script-friendly).              |
 | `svc-shell`             | Switch/attach to the session's shell window.          |
 | `svc-attach`            | Alias for `svc-shell`.                                |
 
-## The cortex tmux CLI
+## The stagehand CLI
 
-`cortex tmux` is the project-standard wrapper around raw tmux. Always use
+`stagehand` is the project-standard wrapper around raw tmux. Always use
 it instead of `tmux capture-pane` / `tmux kill-window` / etc. — it gives
 consistent error handling and stays compatible with future cortex changes.
 
 ### Window-level
 
-| Command                                | Use case                                                |
-| -------------------------------------- | ------------------------------------------------------- |
-| `cortex tmux new <win> [--cwd <path>]` | Create a window rooted at `--cwd` (defaults to `$PWD`). |
-| `cortex tmux send <win> <cmd>`         | Send a command (presses Enter, clears partial input).   |
-| `cortex tmux read <win> [N]`           | Tail last N lines of the window (default 50).           |
-| `cortex tmux status <win>`             | Window name + last few lines of output.                 |
-| `cortex tmux running <win>`            | Exit 0 iff the window's process is running.             |
-| `cortex tmux kill <win>`               | Stop the window's process and close the window.         |
-| `cortex tmux list`                     | List all windows in the active service session.         |
-| `cortex tmux rename <old> <new>`       | Rename a window (use to label agent-claimed panes).     |
+| Command                              | Use case                                                |
+| ------------------------------------ | ------------------------------------------------------- |
+| `stagehand new <win> [--cwd <path>]` | Create a window rooted at `--cwd` (defaults to `$PWD`). |
+| `stagehand send <win> <cmd>`         | Send a command (presses Enter, clears partial input).   |
+| `stagehand read <win> [N]`           | Tail last N lines of the window (default 50).           |
+| `stagehand status <win>`             | Window name + last few lines of output.                 |
+| `stagehand running <win>`            | Exit 0 iff the window's process is running.             |
+| `stagehand kill <win>`               | Stop the window's process and close the window.         |
+| `stagehand list`                     | List all windows in the active service session.         |
+| `stagehand rename <old> <new>`       | Rename a window (use to label agent-claimed panes).     |
 
 ### Session-level
 
-| Command                                              | Use case                                                            |
-| ---------------------------------------------------- | ------------------------------------------------------------------- |
-| `cortex tmux session-new [name] [--cwd <path>]`      | Idempotently create a session — re-runs return "already exists".    |
-| `cortex tmux session-kill [name]`                    | Kill a session and every window in it (errors if it doesn't exist). |
-| `cortex tmux attach [name] [--window <name>]`        | Attach (or `switch-client` if inside tmux); optional starting win.  |
-| `cortex tmux sessions`                               | List every tmux session on the box.                                 |
-| `cortex tmux snapshot [--lines N]`                   | Multi-session digest with last N lines per window.                  |
+| Command                                       | Use case                                                            |
+| --------------------------------------------- | ------------------------------------------------------------------- |
+| `stagehand session-new [name] [--cwd <path>]` | Idempotently create a session — re-runs return "already exists".    |
+| `stagehand session-kill [name]`               | Kill a session and every window in it (errors if it doesn't exist). |
+| `stagehand attach [name] [--window <name>]`   | Attach (or `switch-client` if inside tmux); optional starting win.  |
+| `stagehand sessions`                          | List every tmux session on the box.                                 |
+| `stagehand snapshot [--lines N]`              | Multi-session digest with last N lines per window.                  |
 
 `session-new` is *idempotent by default*: if the session already exists
 it returns success with an "already exists" message, so it's safe to
@@ -125,7 +125,7 @@ want fire-and-forget should append `2>/dev/null || true`.
 ### When to reach for `say` instead of `send`
 
 For TUI agents (Claude Code, Codex) running inside a service window
-rather than a long-lived process, use `cortex tmux say <win> <message>`
+rather than a long-lived process, use `stagehand say <win> <message>`
 instead of `send`. `say` skips the `Ctrl-C` clear and inserts a settle
 pause between text and Enter, both of which are required to safely
 deliver a message to a debounced TUI input box.
@@ -145,7 +145,7 @@ A wrapper script:
 3. Sets env defaults (`PORT`, `DATABASE_URL`, …) using `${VAR:-default}`
    so the parent shell wins.
 4. `exec`s the actual service command, so the wrapper PID becomes the
-   service PID and `cortex tmux running` reflects reality.
+   service PID and `stagehand running` reflects reality.
 
 See `assets/tx-start.sh.tmpl`.
 

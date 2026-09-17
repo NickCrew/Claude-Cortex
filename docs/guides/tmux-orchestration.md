@@ -1,32 +1,38 @@
 # Tmux Orchestration Guide
 
-`cortex tmux` is the agent-facing primitive for driving processes in
+`stagehand` is the agent-facing primitive for driving processes in
 sibling tmux windows: dev servers, REPLs, and other Claude/Codex
 instances. This guide covers the patterns that turn it from a thin
 `tmux send-keys` wrapper into something an orchestrator agent can rely
 on, plus the small set of TUI-driving gotchas that bite anyone who
 hasn't hit them before.
 
-For the full subcommand reference, see the manpage: `man cortex-tmux`.
+`stagehand` installs separately, from
+<https://github.com/NickCrew/stagehand>. Cortex's built-in `cortex tmux` is
+the same source frozen at the point of extraction and is deprecated; every
+pattern below is written for `stagehand`.
+
+For the full subcommand reference, see
+<https://github.com/NickCrew/stagehand/blob/main/docs/command-reference.md>.
 
 ## Driving a shell vs. talking to a TUI
 
 There are two send paths and they are not interchangeable.
 
-### `cortex tmux send` — for shells
+### `stagehand send` — for shells
 
 ```bash
-cortex tmux send build "cargo test"
+stagehand send build "cargo test"
 ```
 
 Sends `C-c` to clear any partial input, waits 100ms, then sends the
 command and `Enter` in a single `send-keys` call. Use this whenever
 the target window is sitting at a shell prompt.
 
-### `cortex tmux say` — for TUIs
+### `stagehand say` — for TUIs
 
 ```bash
-cortex tmux say claude-frontend "what's your progress on the login form?"
+stagehand say claude-frontend "what's your progress on the login form?"
 ```
 
 Sends the message text and the submit keystroke as **two separate**
@@ -49,7 +55,7 @@ Two reasons that pause matters:
 If a TUI feels twitchy on a slow box, raise the settle:
 
 ```bash
-cortex tmux say claude-frontend "..." --settle 1.0
+stagehand say claude-frontend "..." --settle 1.0
 ```
 
 ### Quick mental model
@@ -63,7 +69,7 @@ cortex tmux say claude-frontend "..." --settle 1.0
 
 When you don't know what every other agent is doing, ask the box.
 
-### `cortex tmux sessions`
+### `stagehand sessions`
 
 ```text
 main (attached): 4 windows
@@ -73,7 +79,7 @@ side (detached): 1 windows
 One line per session. Useful as a first pass: are the sessions you
 expected even running?
 
-### `cortex tmux snapshot`
+### `stagehand snapshot`
 
 ```text
 === main (attached) ===
@@ -98,15 +104,15 @@ to skim, structured enough to reason about.
 
 ```bash
 # Just one session
-cortex tmux snapshot --session main
+stagehand snapshot --session main
 
 # More history per window
-cortex tmux snapshot --lines 30
+stagehand snapshot --lines 30
 ```
 
 The orchestrator pattern this enables: a coordinator agent runs
-`cortex tmux snapshot` periodically, decides who to message, then uses
-`cortex tmux say` to talk to whichever sibling needs attention.
+`stagehand snapshot` periodically, decides who to message, then uses
+`stagehand say` to talk to whichever sibling needs attention.
 
 ## Session lifecycle
 
@@ -115,16 +121,16 @@ session that needs to come up before windows can land in it.
 
 ```bash
 # Idempotently create the project's session (resolved name if no arg)
-cortex tmux session-new
-cortex tmux session-new my-project --cwd /path/to/project
+stagehand session-new
+stagehand session-new my-project --cwd /path/to/project
 
 # Tear down the whole session (and every window in it)
-cortex tmux session-kill my-project
+stagehand session-kill my-project
 
 # Land in the session — switch-client if you're already inside tmux,
 # attach-session if you're at a bare shell. --window selects a
 # starting window first.
-cortex tmux attach my-project --window shell
+stagehand attach my-project --window shell
 ```
 
 Two asymmetries worth knowing:
@@ -142,8 +148,8 @@ the terminal until you detach.
 
 ## Window self-labeling
 
-`cortex tmux rename <old> <new>` lets an agent claim and label its
-window. Without this, `cortex tmux snapshot` shows you a wall of
+`stagehand rename <old> <new>` lets an agent claim and label its
+window. Without this, `stagehand snapshot` shows you a wall of
 `zsh`, `node`, and `bash` — useless for figuring out who's who. With
 it, you get readable views of the box.
 
@@ -162,7 +168,7 @@ that should be reaped after a task completes.
 
 ## Working-directory inheritance
 
-`cortex tmux new <name>` defaults `--cwd` to your current working
+`stagehand new <name>` defaults `--cwd` to your current working
 directory. Without that, new windows inherit the directory the tmux
 *server* was started in — usually `$HOME`, occasionally the path of
 some long-forgotten `tmux new-session` call. Agents that didn't know
@@ -172,7 +178,7 @@ against the wrong codebase.
 If you want a window in a specific path, pass it explicitly:
 
 ```bash
-cortex tmux new api-server --cwd /Users/nick/Developer/api
+stagehand new api-server --cwd /Users/nick/Developer/api
 ```
 
 ## Pane-aware addressing
@@ -180,9 +186,9 @@ cortex tmux new api-server --cwd /Users/nick/Developer/api
 All targeting subcommands accept `window.pane` syntax for split panes:
 
 ```bash
-cortex tmux say claude-frontend.0 "..."   # left pane
-cortex tmux send build.1 "cargo test"      # right pane
-cortex tmux read claude-frontend.2 50      # third pane
+stagehand say claude-frontend.0 "..."   # left pane
+stagehand send build.1 "cargo test"      # right pane
+stagehand read claude-frontend.2 50      # third pane
 ```
 
 The validator only checks the window-name half against the session's
@@ -198,23 +204,23 @@ window list. Pane indexing is forwarded to tmux unchanged. The
 when the command *succeeded*. Pair every meaningful send with a read:
 
 ```bash
-cortex tmux send build "cargo test"
+stagehand send build "cargo test"
 sleep 2
-cortex tmux read build 50
+stagehand read build 50
 ```
 
 For longer-running commands, wait for a prompt before reading:
 
 ```bash
-cortex tmux send build "cargo test"
-cortex tmux wait build 300         # block up to 5 minutes
-cortex tmux read build 80
+stagehand send build "cargo test"
+stagehand wait build 300         # block up to 5 minutes
+stagehand read build 80
 ```
 
 Or watch for a specific marker:
 
 ```bash
-cortex tmux watch build "test result:" --timeout 300
+stagehand watch build "test result:" --timeout 300
 ```
 
 ### Don't double-start a TUI
@@ -224,12 +230,12 @@ again will type "claude" into the input box, not start a new instance.
 Check first:
 
 ```bash
-cortex tmux read claude-frontend 5
+stagehand read claude-frontend 5
 # If output looks like a TUI, use `say` to talk to it.
 # If it looks like a shell prompt, use `send` to launch.
 ```
 
-`cortex tmux running <window>` is the programmatic version of this
+`stagehand running <window>` is the programmatic version of this
 check: exits 0 if the pane looks busy, 1 if it's at a prompt.
 
 ### Plan Mode toggle (Claude TUI)
@@ -238,10 +244,10 @@ Claude's plan mode is bound to `Shift+Tab Shift+Tab` and isn't
 discoverable through any visible UI. Driven over tmux:
 
 ```bash
-cortex tmux keys claude-frontend "S-Tab S-Tab"
+stagehand keys claude-frontend "S-Tab S-Tab"
 sleep 1
-cortex tmux read claude-frontend 5 | grep -q "plan mode on" \
-  || cortex tmux keys claude-frontend "S-Tab"
+stagehand read claude-frontend 5 | grep -q "plan mode on" \
+  || stagehand keys claude-frontend "S-Tab"
 ```
 
 The verification step matters: the keystroke occasionally drops, and
@@ -254,21 +260,21 @@ A minimal orchestration loop, written as shell pseudo-code:
 
 ```bash
 # 1. See who's on the box
-cortex tmux snapshot --lines 5
+stagehand snapshot --lines 5
 
 # 2. Pick a window and check it's still working
-cortex tmux running claude-frontend && \
-  cortex tmux say claude-frontend "status update please?"
+stagehand running claude-frontend && \
+  stagehand say claude-frontend "status update please?"
 
 # 3. Wait for a response, then read it
 sleep 8
-cortex tmux read claude-frontend 30
+stagehand read claude-frontend 30
 
 # 4. Spawn a helper if needed
-cortex tmux new code-review --cwd "$(pwd)"
-cortex tmux send code-review "claude"
+stagehand new code-review --cwd "$(pwd)"
+stagehand send code-review "claude"
 sleep 5
-cortex tmux say code-review "review the diff in claude-frontend's window"
+stagehand say code-review "review the diff in claude-frontend's window"
 ```
 
 The same primitives compose into recurring sweeps, hub-and-spoke

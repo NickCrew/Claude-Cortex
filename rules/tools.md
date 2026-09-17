@@ -13,7 +13,7 @@
   git commands.**
 - Use `trash` to delete files. This moves them to `~/.Trash` where
   they're recoverable in an emergency. Never delete with `rm`.
-- Use `cortex tmux` to manage local processes in a dedicated tmux
+- Use `stagehand` to manage local processes in a dedicated tmux
   window. Long-running processes (dev servers, watchers, builds)
   belong there rather than in foreground shells where output is lost
   on interruption.
