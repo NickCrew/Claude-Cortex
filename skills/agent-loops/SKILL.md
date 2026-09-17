@@ -366,24 +366,59 @@ runs in. Rows carry tokens, cost, wall time, severity counts, verdict, and cycle
 - Export `AGENT_LOOPS_SESSION=<session-key>` once per agent session, reusing the
   same key as the `DEFERRED.md` session section so usage and deferred findings
   line up. Rows without it land under `(unkeyed)`.
+- Export `AGENT_LOOPS_TASK=<task-id>` and `AGENT_LOOPS_TASK_CLASS=<class>` before
+  running a loop. Every row the scripts write then carries them, with no change
+  to how the scripts are called. Without a task id, two unrelated pieces of work
+  reviewed in one session merge into a single blob and per-task cost means
+  nothing. Use a stable id: a ticket key, a branch name, a short slug.
+- Task class is a free-form label, so pick a small vocabulary and keep it
+  steady. `refactor`, `bugfix`, `migration`, `feature`, `test-backfill`, and
+  `docs` are enough to start. The class is what later answers which work is safe
+  to hand to a cheaper model, so an inconsistent vocabulary costs more than a
+  coarse one.
 - Query with `scripts/loop-metrics.py`:
   ```bash
   loop-metrics.py summary                 # totals for this session
+  loop-metrics.py report                  # cost per verified success by class
+  loop-metrics.py report --by model       # ... by model
+  loop-metrics.py tasks                   # one row per task, with its outcome
   loop-metrics.py list                    # turn-by-turn drill-down
   loop-metrics.py list --all --since 7d   # recent history across sessions
   loop-metrics.py sessions                # every recorded session
   loop-metrics.py summary --json          # machine-readable
   ```
-  Filters: `--session`, `--repo`, `--branch`, `--provider`, `--loop`, `--kind`,
-  `--since`, `--last`, `--all`.
-- When a loop ends, record what only the agent knows:
+  Filters: `--session`, `--repo`, `--branch`, `--provider`, `--loop`, `--task`,
+  `--kind`, `--since`, `--last`, `--all`.
+- When a loop ends, record what only the agent knows. `--outcome` is required,
+  because a task with no recorded outcome cannot be counted as a success or as a
+  failure, and the ledger is worth little without it:
   ```bash
-  loop-metrics.py close --loop code-review --cycles 2 \
-    --breaker-fired --breaker-reason "turn budget spent" --deferred-p2 3
+  loop-metrics.py close --loop code-review --task CRM-36475 --cycles 2 \
+    --outcome accepted --human guidance --disagreements 2 --deferred-p2 3
   ```
+  - `--outcome accepted` means review passed and the work was kept. This is the
+    only value that counts as a verified success. `rejected` means review never
+    passed. `abandoned` means the loop was dropped before any verdict.
+  - `--human` records how far a human had to step in: `none` (unattended),
+    `guidance` (a hint or a correction), `rescue` (the human fixed what the loop
+    could not), `takeover` (the human finished the work). Defaults to `none`, so
+    record it honestly rather than by omission.
+  - `--disagreements N` counts accepted findings that only one reviewer raised in
+    a dual-model loop. This is the number that says whether cross-model review is
+    earning its premium, so record it whenever a secondary provider ran.
+  - `--breaker-fired --breaker-reason "<reason>"` whenever the circuit breaker
+    tripped. The reason is free text and is worth writing precisely: a breaker
+    that fires on the same recurring finding says something different about a
+    model than one that fires on a spent turn budget.
 - Costs are a floor, not an exact figure: Claude reports `total_cost_usd`, Codex
   reports tokens only. A summary covering a provider that reports no cost prints
   `$X.XX+`.
+- `report` charges every task's spend, including retries, redone cycles, and
+  tasks that never passed, against the tasks that did pass. Cost per verified
+  success is therefore total spend over accepted tasks, not the average cost of
+  the runs that happened to work. A model that has to be rerun is not cheap, and
+  this is the denominator that shows it. When nothing has been accepted yet, the
+  report says the figure is not computable rather than printing a zero.
 
 #### Manual Fallback: Fresh-Context Codex
 
@@ -1335,12 +1370,19 @@ Loop usage this session: 4 review calls, 61,204 in / 18,330 out, $0.74, 3m12s.
 Code review 2 cycles (breaker clean), test audit 1 cycle.
 ```
 
-Before reporting, close out each loop that finished so the cycle count and breaker
-state are in the ledger rather than only in the transcript:
+Before reporting, close out each loop that finished so the outcome, the cycle
+count, and the breaker state are in the ledger rather than only in the transcript:
 
 ```bash
-"$SKILL_DIR/scripts/loop-metrics.py" close --loop code-review --cycles 2
+"$SKILL_DIR/scripts/loop-metrics.py" close --loop code-review \
+  --task "$AGENT_LOOPS_TASK" --cycles 2 --outcome accepted --human none
 ```
+
+Close every loop that reached an end, including the ones that went badly. A
+rejected or abandoned task that is never closed silently disappears from the
+denominator, which makes every model look better than it was. If a loop is still
+open at turn end, leave it open: `report` counts it separately and never reads it
+as a success.
 
 Rules:
 

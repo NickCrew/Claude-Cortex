@@ -22,6 +22,8 @@ output_dir   := env_var_or_default("AGENT_LOOPS_OUTPUT", ".cortex/reviews")
 timeout      := "120"
 budget       := "2.00"
 all          := "0"
+by           := "task-class"
+since        := ""
 
 # ─── Help ───────────────────────────────────────────────────────────
 
@@ -57,6 +59,9 @@ help:
     @echo "Usage metrics:"
     @echo "  just metrics                # Totals for the current session"
     @echo "  just all=1 metrics          # Totals across every session"
+    @echo "  just metrics-report         # Cost per verified successful task"
+    @echo "  just by=model metrics-report  # ... broken down by model"
+    @echo "  just metrics-tasks          # One row per task, with its outcome"
     @echo "  just metrics-list           # Turn-by-turn drill-down"
     @echo "  just metrics-sessions       # Every recorded session"
     @echo "  just metrics-path           # Where the ledger lives"
@@ -394,6 +399,16 @@ audit-debug module *args:
 # Totals for the current session (prefix `all=1` for every session)
 metrics:
     @python3 "{{ _metrics }}" summary {{ if all == "1" { "--all" } else { "" } }}
+
+# Cost per verified successful task (override: by=model, since=30d)
+metrics-report:
+    @python3 "{{ _metrics }}" report --by "{{ by }}" \
+      {{ if since != "" { "--since " + since } else { "" } }} \
+      {{ if all == "1" { "--all" } else { "" } }}
+
+# One row per task, with its outcome (prefix `all=1` for every session)
+metrics-tasks:
+    @python3 "{{ _metrics }}" tasks {{ if all == "1" { "--all" } else { "" } }}
 
 # Turn-by-turn drill-down (prefix `all=1` for every session)
 metrics-list:

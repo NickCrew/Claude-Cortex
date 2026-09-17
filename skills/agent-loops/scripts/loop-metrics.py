@@ -11,8 +11,15 @@ Resolution order for the ledger directory:
 
 Two row kinds share the file:
   invocation  one provider shell-out: tokens, cost, duration, findings, verdict
-  loop_close  what only the orchestrating agent knows: cycles spent, whether the
-              circuit breaker fired, what was deferred
+  loop_close  what only the orchestrating agent knows: how the task ended, how
+              far a human had to step in, cycles spent, whether the circuit
+              breaker fired, what was deferred
+
+Both kinds carry `task` and `task_class`, which is what makes the ledger answer
+the question worth asking. Price per million tokens says a small model is cheap.
+Cost per verified successful task says whether it actually was, because the
+retries, the extra cycles, and the runs that never passed review all stay in the
+numerator while only accepted tasks count in the denominator.
 
 POSIX only: concurrent access is serialized with fcntl.flock, matching the macOS
 and Linux sandboxes the agent-loops scripts already require (they are bash).
@@ -30,11 +37,19 @@ import sys
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Callable, Iterable, Iterator
 
-SCHEMA = 1
+SCHEMA = 2
 LEDGER_NAME = "usage.jsonl"
 SEVERITIES = ("P0", "P1", "P2", "P3")
+
+# How a loop ended. Only `accepted` counts as a verified success: the work passed
+# review and was kept. Everything else is spend that bought no verified outcome.
+OUTCOMES = ("accepted", "rejected", "abandoned")
+
+# How much a human had to step in. Ordered: each level is more expensive than the
+# last, and `none` is the only one that means the loop ran unattended.
+INTERVENTIONS = ("none", "guidance", "rescue", "takeover")
 
 
 # --- Location -----------------------------------------------------------------
@@ -69,6 +84,20 @@ def _git(*args: str, cwd: Path | None = None) -> str:
     except (OSError, subprocess.SubprocessError):
         return ""
     return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def task_key(row: dict[str, Any]) -> tuple[str, str]:
+    """Group rows into the unit a cost-per-task question is actually about.
+
+    An explicit `task` id is the real key: one session can run the same loop over
+    several unrelated changes, and without an id their spend merges into one
+    blob. Schema 1 rows predate the id, so they fall back to session+loop, which
+    is what they were implicitly keyed by anyway.
+    """
+    task = row.get("task")
+    if task:
+        return ("task", str(task))
+    return ("session-loop", f"{row.get('session', '(unkeyed)')}::{row.get('loop', '')}")
 
 
 def repo_context() -> dict[str, str]:
@@ -107,6 +136,7 @@ def parse_artifact(path: Path) -> dict[str, Any]:
     if iteration:
         out["cycle"] = int(iteration.group(1))
         out["cycle_max"] = int(iteration.group(2))
+
     return out
 
 
@@ -233,6 +263,7 @@ def filter_rows(
     repo = getattr(args, "repo", None)
     provider = getattr(args, "provider", None)
     loop = getattr(args, "loop", None)
+    task = getattr(args, "task", None)
     branch = getattr(args, "branch", None)
     kind = getattr(args, "kind", None)
     since = getattr(args, "since", None)
@@ -247,6 +278,8 @@ def filter_rows(
         if provider and row.get("provider") != provider:
             continue
         if loop and row.get("loop") != loop:
+            continue
+        if task and row.get("task") != task:
             continue
         if branch and row.get("branch") != branch:
             continue
@@ -346,6 +379,200 @@ def aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "totals": totals,
         "by_provider": dict(by_provider),
         "by_loop": dict(by_loop),
+    }
+
+
+def build_tasks(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Fold invocation and loop_close rows into one record per task.
+
+    A task is the unit that either succeeded or did not. Its cost is every
+    invocation charged to it, including the retries and the cycles that had to be
+    redone, because that is what the outcome actually cost.
+    """
+    grouped: dict[tuple[str, str], dict[str, Any]] = {}
+
+    for row in rows:
+        key = task_key(row)
+        task = grouped.setdefault(
+            key,
+            {
+                "key": key[1],
+                "keyed": key[0] == "task",
+                "loop": row.get("loop", ""),
+                "session": row.get("session", "(unkeyed)"),
+                "repo_name": row.get("repo_name", ""),
+                "task_class": None,
+                "outcome": None,
+                "human": None,
+                "cycles": 0,
+                "breaker": None,
+                "breaker_reason": "",
+                "disagreements": None,
+                "invocations": 0,
+                "retries": 0,
+                "total_input": 0,
+                "output": 0,
+                "cost_usd": 0.0,
+                "cost_known": True,
+                "duration_s": 0.0,
+                "models": set(),
+                "providers": set(),
+                "dual_reviewed": False,
+                "findings": {sev: 0 for sev in SEVERITIES},
+                "first_ts": row.get("ts", ""),
+                "last_ts": row.get("ts", ""),
+            },
+        )
+
+        ts = row.get("ts", "")
+        if ts:
+            task["first_ts"] = min(task["first_ts"] or ts, ts)
+            task["last_ts"] = max(task["last_ts"] or ts, ts)
+        if row.get("task_class"):
+            task["task_class"] = row["task_class"]
+        if row.get("repo_name"):
+            task["repo_name"] = row["repo_name"]
+
+        if row.get("kind") == "loop_close":
+            task["outcome"] = row.get("outcome")
+            task["human"] = row.get("human")
+            task["cycles"] = max(task["cycles"], int(row.get("cycles") or 0))
+            task["breaker"] = row.get("breaker")
+            task["breaker_reason"] = row.get("breaker_reason", "")
+            if row.get("disagreements") is not None:
+                task["disagreements"] = int(row["disagreements"])
+            continue
+
+        task["invocations"] += 1
+        if row.get("status") not in (None, "ok"):
+            task["retries"] += 1
+        if row.get("role") == "secondary":
+            task["dual_reviewed"] = True
+        tokens = row.get("tokens") or {}
+        if not tokens:
+            task["cost_known"] = False
+        task["total_input"] += int(tokens.get("total_input") or 0)
+        task["output"] += int(tokens.get("output") or 0)
+        cost = row.get("cost_usd")
+        if cost is None:
+            task["cost_known"] = False
+        else:
+            task["cost_usd"] += float(cost)
+        task["duration_s"] += float(row.get("duration_s") or 0.0)
+        if row.get("model"):
+            task["models"].add(row["model"])
+        if row.get("provider"):
+            task["providers"].add(row["provider"])
+        for sev, count in (row.get("findings") or {}).items():
+            if sev in task["findings"]:
+                task["findings"][sev] += int(count)
+
+    out = []
+    for task in grouped.values():
+        task["models"] = sorted(task["models"])
+        task["providers"] = sorted(task["providers"])
+        task["cost_usd"] = round(task["cost_usd"], 6)
+        task["closed"] = task["outcome"] is not None
+        out.append(task)
+    return sorted(out, key=lambda t: t["last_ts"])
+
+
+def _empty_bucket() -> dict[str, Any]:
+    return {
+        "tasks": 0,
+        "accepted": 0,
+        "rejected": 0,
+        "abandoned": 0,
+        "unclosed": 0,
+        "cost_usd": 0.0,
+        "cost_known": True,
+        "duration_s": 0.0,
+        "invocations": 0,
+        "retries": 0,
+        "cycles": 0,
+        "breakers": 0,
+        "human_touched": 0,
+        "disagreements": 0,
+        "dual_reviewed": 0,
+    }
+
+
+def _fold_task(bucket: dict[str, Any], task: dict[str, Any]) -> None:
+    bucket["tasks"] += 1
+    outcome = task.get("outcome")
+    if outcome in OUTCOMES:
+        bucket[outcome] += 1
+    else:
+        bucket["unclosed"] += 1
+    bucket["cost_usd"] += task["cost_usd"]
+    if not task["cost_known"]:
+        bucket["cost_known"] = False
+    bucket["duration_s"] += task["duration_s"]
+    bucket["invocations"] += task["invocations"]
+    bucket["retries"] += task["retries"]
+    bucket["cycles"] += task["cycles"]
+    if task.get("breaker") == "fired":
+        bucket["breakers"] += 1
+    if task.get("human") and task["human"] != "none":
+        bucket["human_touched"] += 1
+    if task.get("disagreements"):
+        bucket["disagreements"] += int(task["disagreements"])
+    if task.get("dual_reviewed"):
+        bucket["dual_reviewed"] += 1
+
+
+def _finish_bucket(bucket: dict[str, Any]) -> dict[str, Any]:
+    """Derive the rates. Spend on failed tasks stays in the numerator on purpose.
+
+    Cost per verified success is total spend divided by verified successes, not
+    the average cost of the runs that happened to work. A cheap model that has to
+    be rerun three times is not cheap, and only this denominator shows that.
+    """
+    bucket["cost_usd"] = round(bucket["cost_usd"], 4)
+    accepted = bucket["accepted"]
+    bucket["cost_per_verified"] = (
+        round(bucket["cost_usd"] / accepted, 4) if accepted else None
+    )
+    bucket["seconds_per_verified"] = (
+        round(bucket["duration_s"] / accepted, 1) if accepted else None
+    )
+    closed = accepted + bucket["rejected"] + bucket["abandoned"]
+    bucket["acceptance_rate"] = round(accepted / closed, 3) if closed else None
+    bucket["breaker_rate"] = (
+        round(bucket["breakers"] / bucket["tasks"], 3) if bucket["tasks"] else None
+    )
+    bucket["human_rate"] = (
+        round(bucket["human_touched"] / bucket["tasks"], 3) if bucket["tasks"] else None
+    )
+    return bucket
+
+
+DIMENSIONS: dict[str, Callable[[dict[str, Any]], str]] = {
+    "task-class": lambda t: t.get("task_class") or "(unclassed)",
+    "loop": lambda t: t.get("loop") or "(unknown)",
+    "model": lambda t: "+".join(t["models"]) or "(unrecorded)",
+    "provider": lambda t: "+".join(t["providers"]) or "(unrecorded)",
+    "repo": lambda t: t.get("repo_name") or "(unknown)",
+    "outcome": lambda t: t.get("outcome") or "(open)",
+}
+
+
+def report(rows: list[dict[str, Any]], dimension: str) -> dict[str, Any]:
+    tasks = build_tasks(rows)
+    pick = DIMENSIONS[dimension]
+
+    overall = _empty_bucket()
+    buckets: dict[str, dict[str, Any]] = defaultdict(_empty_bucket)
+    for task in tasks:
+        _fold_task(overall, task)
+        _fold_task(buckets[pick(task)], task)
+
+    return {
+        "dimension": dimension,
+        "overall": _finish_bucket(overall),
+        "buckets": {
+            name: _finish_bucket(bucket) for name, bucket in sorted(buckets.items())
+        },
     }
 
 
@@ -449,6 +676,87 @@ def format_list(rows: list[dict[str, Any]]) -> str:
     return "\n".join(out)
 
 
+def _rate(value: float | None) -> str:
+    return "  -  " if value is None else f"{value * 100:4.0f}%"
+
+
+def format_report(summary: dict[str, Any], scope: str) -> str:
+    overall = summary["overall"]
+    if not overall["tasks"]:
+        return f"No agent-loops tasks recorded for {scope}."
+
+    label = summary["dimension"]
+    lines = [
+        f"agent-loops outcomes by {label}: {scope}",
+        "",
+    ]
+
+    if not overall["accepted"]:
+        lines.append(
+            "  No task has been closed as accepted yet, so cost per verified"
+            " success is not yet computable."
+        )
+        lines.append("")
+
+    header = (
+        f"{label[:20]:<20} {'tasks':>5} {'acc':>4} {'rej':>4} {'aband':>5} "
+        f"{'open':>4} {'cost':>9} {'$/verified':>11} {'accept':>6} {'brk':>5} "
+        f"{'human':>6} {'cyc':>4} {'retry':>5} {'disagr':>6}"
+    )
+    lines.append(header)
+    lines.append("-" * len(header))
+
+    def row(name: str, bucket: dict[str, Any]) -> str:
+        per = bucket["cost_per_verified"]
+        per_text = "-" if per is None else _cost(per, bucket["cost_known"])
+        return (
+            f"{name[:20]:<20} {bucket['tasks']:>5} {bucket['accepted']:>4} "
+            f"{bucket['rejected']:>4} {bucket['abandoned']:>5} "
+            f"{bucket['unclosed']:>4} "
+            f"{_cost(bucket['cost_usd'], bucket['cost_known']):>9} "
+            f"{per_text:>11} {_rate(bucket['acceptance_rate']):>6} "
+            f"{_rate(bucket['breaker_rate']):>5} {_rate(bucket['human_rate']):>6} "
+            f"{bucket['cycles']:>4} {bucket['retries']:>5} "
+            f"{bucket['disagreements']:>6}"
+        )
+
+    for name, bucket in summary["buckets"].items():
+        lines.append(row(name, bucket))
+    lines.append("-" * len(header))
+    lines.append(row("ALL", overall))
+
+    if not overall["cost_known"]:
+        lines.append("")
+        lines.append(
+            "  Costs marked + are floors: a provider in this window reported"
+            " tokens but no cost."
+        )
+    return "\n".join(lines)
+
+
+def format_tasks(tasks: list[dict[str, Any]]) -> str:
+    if not tasks:
+        return "No tasks matched."
+    header = (
+        f"{'last':<17} {'task':<22} {'class':<14} {'loop':<12} {'outcome':<10} "
+        f"{'cyc':>3} {'cost':>8} {'human':<9} {'breaker':<8}"
+    )
+    out = [header, "-" * len(header)]
+    for task in tasks:
+        name = task["key"] if task["keyed"] else f"({task['loop']})"
+        breaker = (
+            "FIRED" if task.get("breaker") == "fired" else (task.get("breaker") or "")
+        )
+        out.append(
+            f"{_local(task['last_ts']):<17} {name[:22]:<22} "
+            f"{(task.get('task_class') or '-')[:14]:<14} {task['loop'][:12]:<12} "
+            f"{(task.get('outcome') or 'open'):<10} {task['cycles']:>3} "
+            f"{_cost(task['cost_usd'], task['cost_known']):>8} "
+            f"{(task.get('human') or '-'):<9} {breaker:<8}".rstrip()
+        )
+    return "\n".join(out)
+
+
 def format_sessions(rows: list[dict[str, Any]]) -> str:
     sessions: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
@@ -489,6 +797,12 @@ def cmd_record(args: argparse.Namespace) -> int:
         "status": args.status,
     }
     row.update(repo_context())
+    task = args.task or os.environ.get("AGENT_LOOPS_TASK")
+    if task:
+        row["task"] = task
+    task_class = args.task_class or os.environ.get("AGENT_LOOPS_TASK_CLASS")
+    if task_class:
+        row["task_class"] = task_class
     if args.model:
         row["model"] = args.model
     if args.effort:
@@ -533,8 +847,18 @@ def cmd_close(args: argparse.Namespace) -> int:
         "loop": args.loop,
         "cycles": int(args.cycles),
         "breaker": "fired" if args.breaker_fired else "clean",
+        "outcome": args.outcome,
+        "human": args.human,
     }
     row.update(repo_context())
+    task = args.task or os.environ.get("AGENT_LOOPS_TASK")
+    if task:
+        row["task"] = task
+    task_class = args.task_class or os.environ.get("AGENT_LOOPS_TASK_CLASS")
+    if task_class:
+        row["task_class"] = task_class
+    if args.disagreements is not None:
+        row["disagreements"] = int(args.disagreements)
     if args.breaker_reason:
         row["breaker_reason"] = args.breaker_reason
     if args.fast_track:
@@ -601,6 +925,34 @@ def cmd_sessions(args: argparse.Namespace) -> int:
         print(json.dumps(rows, indent=2, sort_keys=True))
     else:
         print(format_sessions(rows))
+    return 0
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    _resolve_default_session(args)
+    rows = filter_rows(read_rows(), args)
+    summary = report(rows, args.by)
+    if args.json:
+        print(json.dumps(summary, indent=2, sort_keys=True))
+    else:
+        print(format_report(summary, _scope_label(args, rows)))
+    return 0
+
+
+def cmd_tasks(args: argparse.Namespace) -> int:
+    _resolve_default_session(args)
+    rows = filter_rows(read_rows(), args)
+    tasks = build_tasks(rows)
+    if args.task_class:
+        tasks = [t for t in tasks if t.get("task_class") == args.task_class]
+    if args.outcome:
+        tasks = [t for t in tasks if t.get("outcome") == args.outcome]
+    if args.open_only:
+        tasks = [t for t in tasks if not t["closed"]]
+    if args.json:
+        print(json.dumps(tasks, indent=2, sort_keys=True, default=list))
+    else:
+        print(format_tasks(tasks))
     return 0
 
 
@@ -681,6 +1033,7 @@ def _add_filters(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--branch", help="Limit to a git branch")
     parser.add_argument("--provider", choices=("claude", "codex", "gemini"))
     parser.add_argument("--loop", help="code-review or test-audit")
+    parser.add_argument("--task", help="Limit to one task id")
     parser.add_argument("--kind", choices=("invocation", "loop_close"))
     parser.add_argument("--since", help="Relative (7d, 12h, 2w) or ISO timestamp")
     parser.add_argument("--last", type=int, help="Keep only the last N matching rows")
@@ -703,6 +1056,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     rec.add_argument("--session")
     rec.add_argument("--loop", required=True)
+    rec.add_argument("--task", help="Task id joining invocations to one outcome")
+    rec.add_argument("--task-class", help="What kind of work this is")
     rec.add_argument("--role", default="primary", choices=("primary", "secondary"))
     rec.add_argument("--provider", required=True)
     rec.add_argument("--model")
@@ -720,6 +1075,26 @@ def build_parser() -> argparse.ArgumentParser:
     close.add_argument("--session")
     close.add_argument("--loop", required=True)
     close.add_argument("--cycles", required=True, type=int)
+    close.add_argument("--task", help="Task id joining invocations to one outcome")
+    close.add_argument("--task-class", help="What kind of work this is")
+    close.add_argument(
+        "--outcome",
+        required=True,
+        choices=OUTCOMES,
+        help="accepted = verified success; rejected = review never passed; "
+        "abandoned = dropped before a verdict",
+    )
+    close.add_argument(
+        "--human",
+        default="none",
+        choices=INTERVENTIONS,
+        help="How far a human had to step in to land this task",
+    )
+    close.add_argument(
+        "--disagreements",
+        type=int,
+        help="Accepted findings raised by only one reviewer in a dual-model loop",
+    )
     close.add_argument("--breaker-fired", action="store_true")
     close.add_argument("--breaker-reason")
     close.add_argument("--fast-track", action="store_true")
@@ -738,6 +1113,25 @@ def build_parser() -> argparse.ArgumentParser:
     sessions = sub.add_parser("sessions", help="Every recorded session, newest last")
     _add_filters(sessions)
     sessions.set_defaults(func=cmd_sessions)
+
+    rep = sub.add_parser("report", help="Cost and latency per verified successful task")
+    _add_filters(rep)
+    rep.add_argument(
+        "--by",
+        default="task-class",
+        choices=tuple(DIMENSIONS),
+        help="Dimension to break the outcomes down by (default: task-class)",
+    )
+    rep.set_defaults(func=cmd_report)
+
+    tasks = sub.add_parser("tasks", help="One row per task, with its outcome")
+    _add_filters(tasks)
+    tasks.add_argument("--task-class", help="Limit to one task class")
+    tasks.add_argument("--outcome", choices=OUTCOMES)
+    tasks.add_argument(
+        "--open-only", action="store_true", help="Only tasks with no close row"
+    )
+    tasks.set_defaults(func=cmd_tasks)
 
     where = sub.add_parser("path", help="Print the ledger location")
     where.set_defaults(func=cmd_path)

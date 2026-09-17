@@ -230,6 +230,8 @@ def test_close_records_breaker_and_deferred_counts(ledger: Path) -> None:
             "code-review",
             "--cycles",
             "2",
+            "--outcome",
+            "rejected",
             "--breaker-fired",
             "--breaker-reason",
             "turn budget spent",
@@ -243,13 +245,30 @@ def test_close_records_breaker_and_deferred_counts(ledger: Path) -> None:
     assert row["kind"] == "loop_close"
     assert row["breaker"] == "fired"
     assert row["cycles"] == 2
+    assert row["outcome"] == "rejected"
     assert row["deferred"] == {"P2": 3, "P3": 5}
 
 
 @pytest.mark.unit
 def test_close_without_breaker_is_marked_clean(ledger: Path) -> None:
-    metrics.main(["close", "--session", "s1", "--loop", "test-audit", "--cycles", "1"])
-    assert _rows(ledger)[0]["breaker"] == "clean"
+    metrics.main(
+        [
+            "close",
+            "--session",
+            "s1",
+            "--loop",
+            "test-audit",
+            "--cycles",
+            "1",
+            "--outcome",
+            "accepted",
+        ]
+    )
+    row = _rows(ledger)[0]
+    assert row["breaker"] == "clean"
+    # An unattended loop still records the fact explicitly, so a missing value
+    # never has to be read as either "no human" or "nobody wrote it down".
+    assert row["human"] == "none"
 
 
 # --- Aggregation --------------------------------------------------------------
@@ -514,3 +533,267 @@ def test_prune_leaves_no_backup_behind_on_success(ledger: Path) -> None:
     metrics.append_row({"kind": "invocation", "ts": "2020-01-01T00:00:00Z"})
     metrics.main(["prune", "--older-than", "1d"])
     assert not ledger.with_name(ledger.name + ".bak").exists()
+
+
+# --- Task rollup and outcome reporting ----------------------------------------
+
+
+def _invocation(**overrides: object) -> dict:
+    row = {
+        "kind": "invocation",
+        "ts": "2026-09-17T10:00:00Z",
+        "session": "s1",
+        "loop": "code-review",
+        "provider": "claude",
+        "status": "ok",
+        "tokens": {"total_input": 1000, "output": 200},
+        "cost_usd": 0.10,
+        "duration_s": 30.0,
+    }
+    row.update(overrides)
+    return row
+
+
+def _close(**overrides: object) -> dict:
+    row = {
+        "kind": "loop_close",
+        "ts": "2026-09-17T10:05:00Z",
+        "session": "s1",
+        "loop": "code-review",
+        "cycles": 1,
+        "breaker": "clean",
+        "outcome": "accepted",
+        "human": "none",
+    }
+    row.update(overrides)
+    return row
+
+
+@pytest.mark.unit
+def test_task_key_prefers_an_explicit_id_over_session_and_loop() -> None:
+    assert metrics.task_key(
+        {"task": "T-1", "session": "s1", "loop": "code-review"}
+    ) == (
+        "task",
+        "T-1",
+    )
+
+
+@pytest.mark.unit
+def test_task_key_falls_back_for_rows_written_before_task_ids() -> None:
+    # Schema 1 rows carry no task id; they must still roll up rather than vanish.
+    assert metrics.task_key({"session": "s1", "loop": "code-review"}) == (
+        "session-loop",
+        "s1::code-review",
+    )
+
+
+@pytest.mark.unit
+def test_two_tasks_in_one_session_do_not_merge_their_spend() -> None:
+    rows = [
+        _invocation(task="T-A", cost_usd=0.10),
+        _close(task="T-A"),
+        _invocation(task="T-B", cost_usd=0.90),
+        _close(task="T-B", outcome="rejected"),
+    ]
+    tasks = {task["key"]: task for task in metrics.build_tasks(rows)}
+    assert tasks["T-A"]["cost_usd"] == pytest.approx(0.10)
+    assert tasks["T-B"]["cost_usd"] == pytest.approx(0.90)
+    assert tasks["T-B"]["outcome"] == "rejected"
+
+
+@pytest.mark.unit
+def test_task_cost_includes_the_cycles_that_had_to_be_redone() -> None:
+    rows = [
+        _invocation(task="T-A", cycle=1, cost_usd=0.10),
+        _invocation(task="T-A", cycle=2, cost_usd=0.10),
+        _invocation(task="T-A", status="timeout", cost_usd=0.01),
+        _close(task="T-A", cycles=2),
+    ]
+    (task,) = metrics.build_tasks(rows)
+    assert task["invocations"] == 3
+    assert task["retries"] == 1
+    assert task["cost_usd"] == pytest.approx(0.21)
+
+
+@pytest.mark.unit
+def test_secondary_reviewer_rows_mark_the_task_dual_reviewed() -> None:
+    rows = [
+        _invocation(task="T-A", role="primary"),
+        _invocation(task="T-A", role="secondary", provider="codex"),
+        _close(task="T-A", disagreements=2),
+    ]
+    (task,) = metrics.build_tasks(rows)
+    assert task["dual_reviewed"] is True
+    assert task["disagreements"] == 2
+    assert task["providers"] == ["claude", "codex"]
+
+
+@pytest.mark.unit
+def test_cost_per_verified_success_charges_failed_tasks_to_the_successes() -> None:
+    """The headline metric: a cheap model that must be rerun is not cheap.
+
+    One task succeeded and one was abandoned, $1.00 spent in total. The answer is
+    $1.00 per verified success, not the $0.40 the successful run happened to cost.
+    """
+    rows = [
+        _invocation(task="T-A", cost_usd=0.40),
+        _close(task="T-A", outcome="accepted"),
+        _invocation(task="T-B", cost_usd=0.60),
+        _close(task="T-B", outcome="abandoned"),
+    ]
+    overall = metrics.report(rows, "task-class")["overall"]
+    assert overall["accepted"] == 1
+    assert overall["abandoned"] == 1
+    assert overall["cost_usd"] == pytest.approx(1.00)
+    assert overall["cost_per_verified"] == pytest.approx(1.00)
+
+
+@pytest.mark.unit
+def test_report_splits_a_cheap_model_from_its_true_cost() -> None:
+    rows = [
+        _invocation(task="T-A", task_class="refactor", model="opus", cost_usd=0.42),
+        _close(task="T-A", task_class="refactor", outcome="accepted"),
+        _invocation(task="T-B", task_class="migration", model="haiku", cost_usd=0.06),
+        _close(
+            task="T-B",
+            task_class="migration",
+            outcome="rejected",
+            human="rescue",
+            breaker="fired",
+        ),
+        _invocation(task="T-C", task_class="migration", model="haiku", cost_usd=0.06),
+        _close(task="T-C", task_class="migration", outcome="accepted"),
+    ]
+    buckets = metrics.report(rows, "model")["buckets"]
+    # Per call haiku is 7x cheaper; per verified success it is only ~2x cheaper.
+    assert buckets["opus"]["cost_per_verified"] == pytest.approx(0.42)
+    assert buckets["haiku"]["cost_per_verified"] == pytest.approx(0.12)
+    assert buckets["haiku"]["acceptance_rate"] == pytest.approx(0.5)
+    assert buckets["haiku"]["breaker_rate"] == pytest.approx(0.5)
+    assert buckets["haiku"]["human_rate"] == pytest.approx(0.5)
+
+
+@pytest.mark.unit
+def test_report_leaves_cost_per_verified_undefined_with_no_successes() -> None:
+    rows = [
+        _invocation(task="T-A", cost_usd=0.5),
+        _close(task="T-A", outcome="rejected"),
+    ]
+    overall = metrics.report(rows, "task-class")["overall"]
+    assert overall["cost_per_verified"] is None
+    assert overall["acceptance_rate"] == pytest.approx(0.0)
+
+
+@pytest.mark.unit
+def test_report_says_so_rather_than_printing_a_misleading_zero() -> None:
+    rows = [
+        _invocation(task="T-A", cost_usd=0.5),
+        _close(task="T-A", outcome="rejected"),
+    ]
+    text = metrics.format_report(metrics.report(rows, "task-class"), "test")
+    assert "not yet computable" in text
+
+
+@pytest.mark.unit
+def test_an_open_task_is_counted_but_never_read_as_a_success() -> None:
+    rows = [_invocation(task="T-A", cost_usd=0.5)]
+    overall = metrics.report(rows, "task-class")["overall"]
+    assert overall["tasks"] == 1
+    assert overall["unclosed"] == 1
+    assert overall["accepted"] == 0
+    assert overall["acceptance_rate"] is None
+
+
+@pytest.mark.unit
+def test_unclassed_tasks_get_their_own_bucket_rather_than_being_dropped() -> None:
+    rows = [_invocation(task="T-A", cost_usd=0.5), _close(task="T-A")]
+    buckets = metrics.report(rows, "task-class")["buckets"]
+    assert buckets["(unclassed)"]["tasks"] == 1
+
+
+@pytest.mark.unit
+def test_report_cost_is_flagged_as_a_floor_when_a_provider_omits_cost() -> None:
+    rows = [_invocation(task="T-A", cost_usd=None), _close(task="T-A")]
+    overall = metrics.report(rows, "task-class")["overall"]
+    assert overall["cost_known"] is False
+    text = metrics.format_report(metrics.report(rows, "task-class"), "test")
+    assert "floors" in text
+
+
+@pytest.mark.unit
+def test_record_and_close_round_trip_the_task_fields(ledger: Path) -> None:
+    metrics.main(
+        [
+            "record",
+            "--session",
+            "s1",
+            "--task",
+            "T-9",
+            "--task-class",
+            "migration",
+            "--loop",
+            "code-review",
+            "--provider",
+            "claude",
+        ]
+    )
+    metrics.main(
+        [
+            "close",
+            "--session",
+            "s1",
+            "--task",
+            "T-9",
+            "--task-class",
+            "migration",
+            "--loop",
+            "code-review",
+            "--cycles",
+            "2",
+            "--outcome",
+            "accepted",
+            "--human",
+            "guidance",
+            "--disagreements",
+            "3",
+        ]
+    )
+    invocation, close = _rows(ledger)
+    assert invocation["task"] == "T-9"
+    assert invocation["task_class"] == "migration"
+    assert close["outcome"] == "accepted"
+    assert close["human"] == "guidance"
+    assert close["disagreements"] == 3
+
+
+@pytest.mark.unit
+def test_task_fields_can_come_from_the_environment(
+    ledger: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENT_LOOPS_TASK", "T-env")
+    monkeypatch.setenv("AGENT_LOOPS_TASK_CLASS", "bugfix")
+    metrics.main(
+        ["record", "--session", "s1", "--loop", "code-review", "--provider", "claude"]
+    )
+    (row,) = _rows(ledger)
+    assert row["task"] == "T-env"
+    assert row["task_class"] == "bugfix"
+
+
+@pytest.mark.unit
+def test_close_rejects_an_outcome_outside_the_vocabulary(ledger: Path) -> None:
+    with pytest.raises(SystemExit):
+        metrics.main(
+            [
+                "close",
+                "--session",
+                "s1",
+                "--loop",
+                "code-review",
+                "--cycles",
+                "1",
+                "--outcome",
+                "probably-fine",
+            ]
+        )
