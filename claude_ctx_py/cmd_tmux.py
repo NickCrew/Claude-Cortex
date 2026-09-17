@@ -1,6 +1,11 @@
 """CLI parser and handler for ``cortex tmux`` subcommands.
 
 Delegates to :mod:`claude_ctx_py.tmux` for all domain logic.
+
+Deprecated. The tmux package was extracted to the standalone ``stagehand``
+CLI (https://github.com/NickCrew/stagehand), which is where fixes land now.
+This subcommand keeps working and is frozen, so the two copies are expected
+to diverge, exactly as ``cortex git`` diverged from ``git-atomic``.
 """
 
 from __future__ import annotations
@@ -14,7 +19,13 @@ from typing import Any
 def build_tmux_parser(subparsers: argparse._SubParsersAction[Any]) -> None:
     """Register the ``cortex tmux`` parser tree."""
     tmux_parser = subparsers.add_parser(
-        "tmux", help="Tmux window management for agents"
+        "tmux",
+        help="Tmux window management for agents (deprecated: use stagehand)",
+        description=(
+            "tmux window management for agents, frozen and deprecated in "
+            "favor of the standalone stagehand CLI at "
+            "https://github.com/NickCrew/stagehand"
+        ),
     )
     tmux_sub = tmux_parser.add_subparsers(dest="tmux_command")
 
