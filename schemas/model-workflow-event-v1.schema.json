@@ -1,0 +1,138 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cortex.atlascrew.dev/schemas/model-workflow-event-v1.schema.json",
+  "title": "Model workflow experiment event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "event_id", "run_id", "sequence", "timestamp", "event_type", "experiment_id", "workflow_version", "task", "workflow", "payload"],
+  "allOf": [
+    {
+      "if": {"properties": {"event_type": {"const": "model_invocation.started"}}},
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["invocation_id", "stage", "provider", "model"]
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"event_type": {"const": "model_invocation.completed"}}},
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["stage", "model", "model_version", "provider", "context_condition", "input_tokens", "startup_input_tokens", "task_input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "estimated_api_cost_usd", "pricing_snapshot_id", "cost_derivation_status", "wall_clock_ms", "status"],
+            "properties": {
+              "context_condition": {"enum": ["cold_start", "warm_reuse", "independent_start", "unknown"]},
+              "input_tokens": {"type": "integer", "minimum": 0},
+              "startup_input_tokens": {"type": "integer", "minimum": 0},
+              "task_input_tokens": {"type": "integer", "minimum": 0},
+              "output_tokens": {"type": "integer", "minimum": 0},
+              "cache_read_tokens": {"type": "integer", "minimum": 0},
+              "cache_write_tokens": {"type": "integer", "minimum": 0},
+              "estimated_api_cost_usd": {"type": "number", "minimum": 0},
+              "wall_clock_ms": {"type": "integer", "minimum": 0}
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"event_type": {"const": "verification.completed"}}},
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["verified", "verification_level", "independent", "checks"]
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"event_type": {"const": "completion_claim.checked"}}},
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["supported", "reason"]
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"event_type": {"const": "circuit_breaker.tripped"}}},
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["reason"]
+          }
+        }
+      }
+    },
+    {
+      "if": {"properties": {"event_type": {"const": "run.completed"}}},
+      "then": {
+        "properties": {
+          "payload": {
+            "type": "object",
+            "required": ["final_disposition", "verification_level"],
+            "properties": {
+              "final_disposition": {"enum": ["accepted", "accepted_after_repair", "escalated", "rejected", "aborted", "inconclusive"]},
+              "verification_level": {"enum": ["mechanically_verified", "model_verified", "human_verified", "partially_verified", "not_objectively_verifiable"]}
+            }
+          }
+        }
+      }
+    }
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "event_id": {"type": "string", "minLength": 1},
+    "run_id": {"type": "string", "minLength": 1},
+    "sequence": {"type": "integer", "minimum": 1},
+    "timestamp": {"type": "string", "format": "date-time"},
+    "event_type": {
+      "enum": ["run.started", "model_invocation.started", "model_invocation.completed", "artifact.registered", "verification.completed", "completion_claim.checked", "repair.requested", "circuit_breaker.tripped", "human_intervention.recorded", "score.completed", "run.completed"]
+    },
+    "experiment_id": {"type": "string", "minLength": 1},
+    "workflow_version": {
+      "type": "object",
+      "required": ["version", "runner_git_sha", "config_sha256"],
+      "properties": {
+        "version": {"type": "string"},
+        "runner_git_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "config_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "additionalProperties": true
+    },
+    "task": {
+      "type": "object",
+      "required": ["task_id", "corpus_version", "task_class", "difficulty", "repository", "base_sha", "task_reference_sha256"],
+      "properties": {
+        "task_id": {"type": "string"},
+        "corpus_version": {"type": "string"},
+        "task_class": {"type": "string"},
+        "difficulty": {"enum": ["easy", "medium", "hard"]},
+        "repository": {"type": "string"},
+        "base_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "task_reference_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "additionalProperties": true
+    },
+    "workflow": {
+      "type": "object",
+      "required": ["variant", "initiating_model", "worker_model", "verifier_models"],
+      "properties": {
+        "variant": {"type": "string"},
+        "initiating_model": {"type": "string"},
+        "worker_model": {"type": "string"},
+        "verifier_models": {"type": "array", "items": {"type": "string"}}
+      },
+      "additionalProperties": true
+    },
+    "payload": {"type": "object"}
+  }
+}

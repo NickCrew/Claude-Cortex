@@ -104,6 +104,7 @@ BASE_SHA="$(grok_state_get "$STATE_FILE" base_sha)"
 CYCLE="$(grok_state_get "$STATE_FILE" cycle_count)"
 CYCLE="${CYCLE:-0}"
 LAST_STOP_REASON="$(grok_state_get "$STATE_FILE" last_stop_reason)"
+RUN_ID="$(grok_state_get "$STATE_FILE" run_id)"
 
 if [[ ! -d "$WORKTREE" ]]; then
   echo "Error: Worktree is missing: $WORKTREE" >&2
@@ -196,6 +197,7 @@ collect_scope_failures
   echo "# Grok worker evidence: $SLUG"
   echo ""
   echo "- Cycle: $CYCLE"
+  echo "- Run ID: ${RUN_ID:-unrecorded}"
   echo "- Base SHA: $BASE_SHA"
   echo "- HEAD SHA: $HEAD_SHA"
   echo "- Worktree: $WORKTREE"

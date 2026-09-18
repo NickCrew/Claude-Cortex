@@ -22,6 +22,7 @@ recursive-include skills *.md *.sh *.py *.json *.yaml *.yml *.toml
 recursive-include hooks *.py *.json *.md
 recursive-include rules *.md
 recursive-include schemas *.json *.yaml *.yml
+recursive-include data/model-workflow-experiment *.json
 recursive-include scripts *.sh *.py *.md
 recursive-include bin *
 recursive-include codex *.md *.sh *.py *.json *.yaml *.yml

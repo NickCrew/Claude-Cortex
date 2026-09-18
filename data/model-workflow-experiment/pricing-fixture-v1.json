@@ -1,0 +1,14 @@
+{
+  "manifest_type": "model_workflow_pricing",
+  "version": "fixture-v1",
+  "status": "frozen",
+  "frozen_at": "2026-09-17T12:00:00Z",
+  "description": "Deterministic fake-provider prices for harness tests only. This snapshot must never price a paid run.",
+  "currency": "USD",
+  "rates": {
+    "fake-controller-v1": {"input_per_million": 20.0, "output_per_million": 50.0, "cache_read_per_million": 2.0, "cache_write_per_million": 25.0},
+    "fake-worker-v1": {"input_per_million": 10.0, "output_per_million": 40.0, "cache_read_per_million": 1.0, "cache_write_per_million": 12.5},
+    "fake-verifier-v1": {"input_per_million": 10.0, "output_per_million": 40.0, "cache_read_per_million": 1.0, "cache_write_per_million": 12.5}
+  },
+  "content_sha256": "51320c83f3909a1ec364ed0e1d81abf89bf164446ebf709c174d5232f7c58009"
+}

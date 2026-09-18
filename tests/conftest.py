@@ -16,6 +16,20 @@ from typing import Generator
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def isolate_model_telemetry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Prevent every test subprocess from reaching developer telemetry."""
+    telemetry_root = tmp_path / "telemetry"
+    monkeypatch.setenv(
+        "AGENT_LOOPS_STATE_DIR", str(telemetry_root / "agent-loops")
+    )
+    monkeypatch.setenv(
+        "MODEL_WORKFLOW_STATE_DIR", str(telemetry_root / "model-workflow")
+    )
+
+
 @pytest.fixture
 def temp_dir() -> Generator[Path, None, None]:
     """Provide a temporary directory for tests.

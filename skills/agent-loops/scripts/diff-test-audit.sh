@@ -170,6 +170,10 @@ if [[ ! -e "$MODULE_PATH" ]]; then
   exit 1
 fi
 
+# Git pathspecs are repository-relative. Keep the absolute path for reading
+# files, but never pass it to Git when the module lives under the repository.
+MODULE_GIT_PATH="${MODULE_PATH#"$REPO_ROOT"/}"
+
 # --- Auto-discover test path if not specified ---
 
 if [[ -z "$TEST_PATH" ]]; then
@@ -245,23 +249,23 @@ echo "Reading source files..." >&2
 DIFF_CONTENT=""
 if [[ -n "$GIT_MODE" ]]; then
   # Build git diff --name-only args
-  GIT_DIFF_ARGS=("$BASE_REF" "--" "$MODULE_PATH")
+  GIT_DIFF_ARGS=("$BASE_REF" "--" "$MODULE_GIT_PATH")
   if [[ ${#PATH_FILTERS[@]} -gt 0 ]]; then
-    GIT_DIFF_ARGS=("$BASE_REF" "--" "$MODULE_PATH" "${PATH_FILTERS[@]}")
+    GIT_DIFF_ARGS=("$BASE_REF" "--" "$MODULE_GIT_PATH" "${PATH_FILTERS[@]}")
   fi
 
   CHANGED_FILES=()
   while IFS= read -r changed_file || [[ -n "$changed_file" ]]; do
     [[ -n "$changed_file" ]] && CHANGED_FILES+=("$changed_file")
-  done < <(git diff --name-only "${GIT_DIFF_ARGS[@]}" 2>/dev/null || true)
+  done < <(git -C "$REPO_ROOT" diff --name-only "${GIT_DIFF_ARGS[@]}" 2>/dev/null || true)
 
   # Capture the actual diff content for the diff-focused prompt.
-  DIFF_CONTENT="$(git diff "${GIT_DIFF_ARGS[@]}" 2>/dev/null || true)"
+  DIFF_CONTENT="$(git -C "$REPO_ROOT" diff --src-prefix=a/ --dst-prefix=b/ "${GIT_DIFF_ARGS[@]}" 2>/dev/null || true)"
 
   # Include untracked (new) files so they aren't invisible to the audit.
-  UNTRACKED_ARGS=(--others --exclude-standard -- "$MODULE_PATH")
+  UNTRACKED_ARGS=(--others --exclude-standard -- "$MODULE_GIT_PATH")
   if [[ ${#PATH_FILTERS[@]} -gt 0 ]]; then
-    UNTRACKED_ARGS=(--others --exclude-standard -- "$MODULE_PATH" "${PATH_FILTERS[@]}")
+    UNTRACKED_ARGS=(--others --exclude-standard -- "$MODULE_GIT_PATH" "${PATH_FILTERS[@]}")
   fi
   while IFS= read -r untracked_file || [[ -n "$untracked_file" ]]; do
     [[ -n "$untracked_file" ]] || continue
@@ -280,7 +284,7 @@ if [[ -n "$GIT_MODE" ]]; then
       DIFF_CONTENT+="@@ -0,0 +1,$line_count @@"$'\n'
       DIFF_CONTENT+="$(LC_ALL=C sed 's/^/+/' "$ufile_abs")"$'\n'
     fi
-  done < <(git ls-files "${UNTRACKED_ARGS[@]}" 2>/dev/null || true)
+  done < <(git -C "$REPO_ROOT" ls-files "${UNTRACKED_ARGS[@]}" 2>/dev/null || true)
 
   if [[ ${#CHANGED_FILES[@]} -eq 0 ]]; then
     echo "No changed files found in $MODULE_PATH (base: $BASE_REF). Nothing to audit." >&2
@@ -566,6 +570,8 @@ _record_loop_metrics() {
   local provider="$2"
   local artifact="${3:-}"
   local role="${4:-primary}"
+  local model_override="${5:-}"
+  local effort_override="${6:-}"
 
   [[ "${AGENT_LOOPS_METRICS:-1}" == "0" ]] && return 0
   [[ -f "$METRICS" ]] || return 0
@@ -578,8 +584,8 @@ _record_loop_metrics() {
     --duration "${ELAPSED:-0}"
   )
   local model effort
-  model="$(review_provider_model "$provider" "")"
-  effort="$(review_provider_effort "$provider" "")"
+  model="$(review_provider_model "$provider" "$model_override")"
+  effort="$(review_provider_effort "$provider" "$effort_override")"
   [[ -n "$model" ]] && metric_args+=(--model "$model")
   [[ -n "$effort" ]] && metric_args+=(--effort "$effort")
   [[ -s "$_TMP_USAGE" ]] && metric_args+=(--usage-file "$_TMP_USAGE")
@@ -693,9 +699,13 @@ _run_secondary_audit() {
   : >"$_TMP_USAGE"
   if review_provider_run "$SECONDARY_PROVIDER" "$SYSTEM_PROMPT_FILE" "$secondary_artifact" "$secondary_stderr" "$secondary_timeout" "$SECONDARY_MODEL" "$SECONDARY_EFFORT" "$_TMP_USAGE"; then
     _heartbeat_stop
+    ELAPSED=$(($(date +%s) - START_TIME))
+    _record_loop_metrics ok "$SECONDARY_PROVIDER" "$secondary_artifact" secondary "$SECONDARY_MODEL" "$SECONDARY_EFFORT"
   else
     local secondary_exit=$?
     _heartbeat_stop
+    ELAPSED=$(($(date +%s) - START_TIME))
+    _record_loop_metrics failed "$SECONDARY_PROVIDER" "" secondary "$SECONDARY_MODEL" "$SECONDARY_EFFORT"
     echo "Error: Secondary $(review_provider_display_name "$SECONDARY_PROVIDER") invocation failed (exit $secondary_exit)" >&2
     _emit_failure_summary "Secondary provider failed ($SECONDARY_PROVIDER)"
     exit 1

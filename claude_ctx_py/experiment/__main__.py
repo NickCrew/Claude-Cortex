@@ -1,0 +1,71 @@
+"""Command line entry points for offline harness qualification."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+from typing import Sequence
+
+from .events import EventStore, reconstruct_run
+from .lifecycle import run_fake_lifecycle
+from .manifests import load_and_verify_manifest
+from .scorer import score_run
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m claude_ctx_py.experiment")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    fake = sub.add_parser("fake-run", help="run the deterministic offline lifecycle")
+    fake.add_argument("--state-dir", type=Path, required=True)
+    fake.add_argument("--corpus", type=Path, required=True)
+    fake.add_argument("--scorer", type=Path, required=True)
+    fake.add_argument("--pricing", type=Path)
+    fake.add_argument("--run-id", required=True)
+
+    reconstruct = sub.add_parser("reconstruct", help="reconstruct a run from JSONL")
+    reconstruct.add_argument("--events", type=Path, required=True)
+    reconstruct.add_argument("--run-id", required=True)
+
+    score = sub.add_parser("score", help="independently score a complete run")
+    score.add_argument("--events", type=Path, required=True)
+    score.add_argument("--run-id", required=True)
+    score.add_argument("--scorer", type=Path, required=True)
+
+    verify = sub.add_parser("verify-manifest", help="verify a frozen manifest")
+    verify.add_argument("path", type=Path)
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.command == "fake-run":
+        result = run_fake_lifecycle(
+            args.state_dir,
+            args.corpus,
+            args.scorer,
+            run_id=args.run_id,
+            pricing_manifest=args.pricing,
+        )
+    elif args.command == "reconstruct":
+        store = EventStore(args.events)
+        result = reconstruct_run(store.events(args.run_id), args.run_id)
+    elif args.command == "score":
+        store = EventStore(args.events)
+        run = reconstruct_run(store.events(args.run_id), args.run_id)
+        result = score_run(run, load_and_verify_manifest(args.scorer))
+    else:
+        manifest = load_and_verify_manifest(args.path)
+        result = {
+            "manifest_type": manifest["manifest_type"],
+            "version": manifest["version"],
+            "content_sha256": manifest["content_sha256"],
+            "valid": True,
+        }
+    print(json.dumps(result, indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

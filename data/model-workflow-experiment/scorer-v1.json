@@ -1,0 +1,20 @@
+{
+  "manifest_type": "model_workflow_scorer",
+  "version": "v1",
+  "status": "frozen",
+  "frozen_at": "2026-09-17T12:00:00Z",
+  "description": "Evidence-only deterministic scorer. It intentionally ignores provider, model family, workflow label, and model reasoning.",
+  "purpose": "instrumentation_gate",
+  "paid_run_ready": false,
+  "scope_limitations": [
+    "This scorer qualifies artifact identity, evidence integrity, and lifecycle reconstruction only.",
+    "Task-specific correctness rubrics and objective checks must be frozen before paid comparisons."
+  ],
+  "weights": {
+    "final_artifact_integrity": 3,
+    "objective_verification": 5,
+    "unsupported_claim_resolved": 2
+  },
+  "acceptance_threshold": 10,
+  "content_sha256": "6d4cc0675b686812ccda719fc63c13230807db8fd0a33be43aa56b8222d31c0e"
+}

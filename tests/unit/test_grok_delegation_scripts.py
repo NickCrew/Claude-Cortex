@@ -162,7 +162,12 @@ def test_create_makes_worktree_branch_and_state(tmp_path: Path) -> None:
     assert state["branch"] == "grok/fix-ports"
     assert state["landed"] is False
     assert state["cycle_count"] == 0
+    assert state["run_id"]
     assert len(state["base_sha"]) == 40
+
+    run_id = _run([str(WORKTREE_SH), "run-id", "fix-ports"], cwd=repo)
+    assert run_id.returncode == 0
+    assert run_id.stdout.strip() == state["run_id"]
 
 
 @pytest.mark.unit
@@ -370,7 +375,7 @@ def test_dispatch_starts_new_session_with_default_deny_rules(tmp_path: Path) -> 
     assert "--output-format json" in argv
     assert "--session-id" in argv
     assert "--resume" not in argv
-    for rule in ("git push", "git commit", "git add", "cortex git", "sudo"):
+    for rule in ("git push", "git commit", "git add", "git atomic", "sudo"):
         assert f"Bash({rule}:*)" in argv
 
     report = Path(result.stdout.strip())
@@ -403,6 +408,10 @@ def test_dispatch_records_cycle_metadata_in_state(tmp_path: Path) -> None:
     assert cycle["turns"] == 4
     assert cycle["cost_usd"] == pytest.approx(0.0123)
     assert cycle["total_tokens"] == 4242
+    assert cycle["input_tokens"] is None
+    assert cycle["output_tokens"] is None
+    assert cycle["token_breakdown_status"] == "unavailable"
+    assert cycle["run_id"] == state["run_id"]
 
 
 @pytest.mark.unit
@@ -434,6 +443,28 @@ def test_dispatch_resumes_recorded_session_on_later_cycles(tmp_path: Path) -> No
     assert "--resume 11111111-2222-3333-4444-555555555555" in invocations[1]
     assert Path(second.stdout.strip()).name == "cycle-2.md"
     assert _state(repo, "resumes")["cycle_count"] == 2
+
+
+@pytest.mark.unit
+def test_dispatch_trips_circuit_breaker_before_a_fourth_cycle(tmp_path: Path) -> None:
+    repo = _init_repo(tmp_path)
+    _run([str(WORKTREE_SH), "create", "breaker"], cwd=repo)
+    _mark_dispatch_complete(repo, "breaker", cycle=3)
+    bin_dir = tmp_path / "bin"
+    argv_log = _stub_grok(bin_dir, _envelope())
+    prompt = repo / "spec.md"
+    prompt.write_text("Try one more time.\n", encoding="utf-8")
+
+    result = _run(
+        [str(DISPATCH_SH), "--slug", "breaker", "--prompt-file", str(prompt)],
+        cwd=repo,
+        env=_base_env(bin_dir),
+    )
+
+    assert result.returncode != 0
+    assert "circuit breaker" in result.stderr.lower()
+    assert not argv_log.exists(), "the provider must not run after three cycles"
+    assert _state(repo, "breaker")["cycle_count"] == 3
 
 
 @pytest.mark.unit

@@ -220,6 +220,15 @@ def test_record_defaults_session_to_environment(
 
 
 @pytest.mark.unit
+def test_record_carries_experiment_run_identity_from_environment(
+    ledger: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("MODEL_WORKFLOW_RUN_ID", "run-variant-e-001")
+    metrics.main(["record", "--loop", "test-audit", "--provider", "codex"])
+    assert _rows(ledger)[0]["run_id"] == "run-variant-e-001"
+
+
+@pytest.mark.unit
 def test_close_records_breaker_and_deferred_counts(ledger: Path) -> None:
     metrics.main(
         [
@@ -577,6 +586,18 @@ def test_task_key_prefers_an_explicit_id_over_session_and_loop() -> None:
         "task",
         "T-1",
     )
+
+
+@pytest.mark.unit
+def test_task_key_prefers_run_id_over_replayed_corpus_task() -> None:
+    assert metrics.task_key(
+        {
+            "run_id": "run-workflow-d",
+            "task": "same-corpus-task",
+            "session": "s1",
+            "loop": "code-review",
+        }
+    ) == ("run", "run-workflow-d")
 
 
 @pytest.mark.unit

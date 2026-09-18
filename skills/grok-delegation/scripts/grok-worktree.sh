@@ -10,6 +10,7 @@
 #   grok-worktree.sh create <slug> [--ref <ref>]
 #   grok-worktree.sh path <slug>
 #   grok-worktree.sh base <slug>
+#   grok-worktree.sh run-id <slug>
 #   grok-worktree.sh sync <slug>
 #   grok-worktree.sh diff <slug> [--stat]
 #   grok-worktree.sh status <slug>
@@ -23,6 +24,7 @@
 #            Prints the worktree path to stdout.
 #   path     Print the worktree path for <slug>.
 #   base     Print the base commit sha the worktree was created from.
+#   run-id   Print the durable experiment run id for this task.
 #   sync     Mark grok's new files intent-to-add inside the worktree so they
 #            show up in diffs. Run before review and before land.
 #   diff     Print grok's full diff (base..worktree, including new files).
@@ -77,7 +79,7 @@ cmd_create() {
 
   grok_validate_slug "$slug" || return 1
 
-  local worktree branch state_dir state_file base_sha
+  local worktree branch state_dir state_file base_sha run_id
   worktree="$(grok_worktree_path "$REPO_ROOT" "$slug")"
   branch="$(grok_branch_name "$slug")"
   state_dir="$(grok_state_dir "$REPO_ROOT" "$slug")"
@@ -99,6 +101,7 @@ cmd_create() {
     echo "Error: Cannot resolve ref '$ref' to a commit." >&2
     return 1
   fi
+  run_id="${MODEL_WORKFLOW_RUN_ID:-$(python3 -c 'import uuid; print(uuid.uuid4())')}"
 
   mkdir -p "$(dirname "$worktree")" "$state_dir/reviews"
   git worktree add --quiet -b "$branch" "$worktree" "$base_sha"
@@ -109,6 +112,7 @@ cmd_create() {
     "worktree=$worktree" \
     "base_ref=$ref" \
     "base_sha=$base_sha" \
+    "run_id=$run_id" \
     "created_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     "landed=false" \
     "cycles=[]" \
@@ -134,6 +138,15 @@ cmd_base() {
   state_file="$(grok_state_file "$REPO_ROOT" "$slug")"
   grok_require_state "$state_file" "$slug" || return 1
   grok_state_get "$state_file" base_sha
+}
+
+cmd_run_id() {
+  local slug="${1:-}"
+  grok_validate_slug "$slug" || return 1
+  local state_file
+  state_file="$(grok_state_file "$REPO_ROOT" "$slug")"
+  grok_require_state "$state_file" "$slug" || return 1
+  grok_state_get "$state_file" run_id
 }
 
 # grok's brand-new files are untracked, so a plain `git diff` misses them.
@@ -214,6 +227,7 @@ print(f"slug:      {state.get('slug', '?')}")
 print(f"branch:    {state.get('branch', '?')}")
 print(f"worktree:  {state.get('worktree', '?')}")
 print(f"base:      {state.get('base_sha', '?')[:12]} (from {state.get('base_ref', '?')})")
+print(f"run id:    {state.get('run_id', '(unrecorded)')}")
 print(f"session:   {state.get('session_id', '(not started)')}")
 print(f"cycles:    {state.get('cycle_count', 0)}")
 print(f"landed:    {json.dumps(bool(state.get('landed', False)))}")
@@ -406,6 +420,7 @@ case "$COMMAND" in
 create) cmd_create "$@" ;;
 path) cmd_path "$@" ;;
 base) cmd_base "$@" ;;
+run-id) cmd_run_id "$@" ;;
 sync) cmd_sync "$@" ;;
 diff) cmd_diff "$@" ;;
 status) cmd_status "$@" ;;

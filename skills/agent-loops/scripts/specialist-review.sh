@@ -470,6 +470,8 @@ _record_loop_metrics() {
   local provider="$2"
   local artifact="${3:-}"
   local role="${4:-primary}"
+  local model_override="${5:-}"
+  local effort_override="${6:-}"
 
   [[ "${AGENT_LOOPS_METRICS:-1}" == "0" ]] && return 0
   [[ -f "$METRICS" ]] || return 0
@@ -483,8 +485,8 @@ _record_loop_metrics() {
     --prompt-bytes "${PROMPT_SIZE:-0}"
   )
   local model effort
-  model="$(review_provider_model "$provider" "")"
-  effort="$(review_provider_effort "$provider" "")"
+  model="$(review_provider_model "$provider" "$model_override")"
+  effort="$(review_provider_effort "$provider" "$effort_override")"
   [[ -n "$model" ]] && metric_args+=(--model "$model")
   [[ -n "$effort" ]] && metric_args+=(--effort "$effort")
   [[ -s "$USAGE_FILE" ]] && metric_args+=(--usage-file "$USAGE_FILE")
@@ -608,12 +610,12 @@ _run_secondary_review() {
   if review_provider_run "$SECONDARY_PROVIDER" "$PROMPT_FILE" "$secondary_artifact" "$secondary_stderr" "$secondary_timeout" "$SECONDARY_MODEL" "$SECONDARY_EFFORT" "$USAGE_FILE"; then
     _heartbeat_stop
     ELAPSED=$(($(date +%s) - START_TIME))
-    _record_loop_metrics ok "$SECONDARY_PROVIDER" "$secondary_artifact" secondary
+    _record_loop_metrics ok "$SECONDARY_PROVIDER" "$secondary_artifact" secondary "$SECONDARY_MODEL" "$SECONDARY_EFFORT"
   else
     local secondary_exit=$?
     _heartbeat_stop
     ELAPSED=$(($(date +%s) - START_TIME))
-    _record_loop_metrics failed "$SECONDARY_PROVIDER" "" secondary
+    _record_loop_metrics failed "$SECONDARY_PROVIDER" "" secondary "$SECONDARY_MODEL" "$SECONDARY_EFFORT"
     echo "Error: Secondary $(review_provider_display_name "$SECONDARY_PROVIDER") invocation failed (exit $secondary_exit)" >&2
     _emit_failure_summary "Secondary provider failed ($SECONDARY_PROVIDER)"
     exit 1

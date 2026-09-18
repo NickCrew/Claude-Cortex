@@ -73,7 +73,7 @@ DEFAULT_DENY=(
   'Bash(git reset:*)'
   'Bash(git rebase:*)'
   'Bash(git worktree:*)'
-  'Bash(cortex git:*)'
+  'Bash(git atomic:*)'
   'Bash(sudo:*)'
 )
 
@@ -175,7 +175,23 @@ if ! command -v timeout >/dev/null 2>&1; then
 fi
 
 SESSION_ID="$(grok_state_get "$STATE_FILE" session_id)"
+RUN_ID="$(grok_state_get "$STATE_FILE" run_id)"
+if [[ -z "$RUN_ID" ]]; then
+  RUN_ID="${MODEL_WORKFLOW_RUN_ID:-$(python3 -c 'import uuid; print(uuid.uuid4())')}"
+  grok_state_set "$STATE_FILE" "run_id=$RUN_ID"
+fi
 CYCLE_COUNT="$(grok_state_get "$STATE_FILE" cycle_count)"
+if [[ "${CYCLE_COUNT:-0}" -ge 3 ]]; then
+  grok_state_set "$STATE_FILE" \
+    "circuit_breaker_fired=true" \
+    "circuit_breaker_count=1" \
+    "circuit_breaker_reason=max_cycles_exceeded" \
+    "circuit_breaker_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  echo "Error: Grok circuit breaker fired after 3 cycles." >&2
+  echo "  Reason: max_cycles_exceeded" >&2
+  echo "  Escalate, narrow the task, or start a new bounded run." >&2
+  exit 1
+fi
 # No quotes inside $(( )): bash 5 strips them, bash 3.2 (the macOS system
 # bash this runs under) treats them as part of the operand and dies with
 # "syntax error: operand expected".
@@ -288,6 +304,15 @@ print(f"session_id={envelope.get('sessionId', '')}")
 print(f"turns={envelope.get('num_turns', 0)}")
 print(f"cost_usd={envelope.get('total_cost_usd', 0)}")
 print(f"total_tokens={usage.get('total_tokens', 0)}")
+print(f"input_tokens={usage.get('input_tokens', '')}")
+print(f"output_tokens={usage.get('output_tokens', '')}")
+print(f"cache_read_tokens={usage.get('cache_read_tokens', usage.get('cached_input_tokens', ''))}")
+print(f"cache_write_tokens={usage.get('cache_write_tokens', '')}")
+print(
+    "token_breakdown_status="
+    + ("reported" if "input_tokens" in usage and "output_tokens" in usage else "unavailable")
+)
+print(f"model={envelope.get('model', '')}")
 PY
 )" || {
   echo "Error: Could not parse grok's JSON envelope: $CYCLE_JSON" >&2
@@ -299,13 +324,35 @@ RETURNED_SESSION="$(printf '%s\n' "$SUMMARY" | sed -n 's/^session_id=//p')"
 TURNS="$(printf '%s\n' "$SUMMARY" | sed -n 's/^turns=//p')"
 COST="$(printf '%s\n' "$SUMMARY" | sed -n 's/^cost_usd=//p')"
 TOTAL_TOKENS="$(printf '%s\n' "$SUMMARY" | sed -n 's/^total_tokens=//p')"
+INPUT_TOKENS="$(printf '%s\n' "$SUMMARY" | sed -n 's/^input_tokens=//p')"
+OUTPUT_TOKENS="$(printf '%s\n' "$SUMMARY" | sed -n 's/^output_tokens=//p')"
+CACHE_READ_TOKENS="$(printf '%s\n' "$SUMMARY" | sed -n 's/^cache_read_tokens=//p')"
+CACHE_WRITE_TOKENS="$(printf '%s\n' "$SUMMARY" | sed -n 's/^cache_write_tokens=//p')"
+TOKEN_BREAKDOWN_STATUS="$(printf '%s\n' "$SUMMARY" | sed -n 's/^token_breakdown_status=//p')"
+RETURNED_MODEL="$(printf '%s\n' "$SUMMARY" | sed -n 's/^model=//p')"
 
 grok_state_append_cycle "$STATE_FILE" "$(
-  python3 - "$CYCLE" "$STOP_REASON" "$TURNS" "$COST" "$TOTAL_TOKENS" "$CYCLE_MD" "$ELAPSED" "$PROMPT_FILE" <<'PY'
+  python3 - "$CYCLE" "$STOP_REASON" "$TURNS" "$COST" "$TOTAL_TOKENS" "$CYCLE_MD" "$ELAPSED" "$PROMPT_FILE" "$RUN_ID" "${RETURNED_MODEL:-${MODEL:-provider-default-unresolved}}" "$INPUT_TOKENS" "$OUTPUT_TOKENS" "$CACHE_READ_TOKENS" "$CACHE_WRITE_TOKENS" "$TOKEN_BREAKDOWN_STATUS" <<'PY'
 import json
 import sys
 
-cycle, stop, turns, cost, tokens, artifact, elapsed, prompt = sys.argv[1:9]
+(
+    cycle,
+    stop,
+    turns,
+    cost,
+    tokens,
+    artifact,
+    elapsed,
+    prompt,
+    run_id,
+    model,
+    input_tokens,
+    output_tokens,
+    cache_read_tokens,
+    cache_write_tokens,
+    token_breakdown_status,
+) = sys.argv[1:16]
 
 
 def number(value, cast):
@@ -313,6 +360,12 @@ def number(value, cast):
         return cast(value)
     except (TypeError, ValueError):
         return 0
+
+
+def optional_number(value, cast):
+    if value == "":
+        return None
+    return number(value, cast)
 
 
 print(
@@ -326,6 +379,14 @@ print(
             "elapsed_seconds": number(elapsed, int),
             "prompt_file": prompt,
             "artifact": artifact,
+            "run_id": run_id,
+            "provider": "grok",
+            "model": model,
+            "input_tokens": optional_number(input_tokens, int),
+            "output_tokens": optional_number(output_tokens, int),
+            "cache_read_tokens": optional_number(cache_read_tokens, int),
+            "cache_write_tokens": optional_number(cache_write_tokens, int),
+            "token_breakdown_status": token_breakdown_status,
         }
     )
 )

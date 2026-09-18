@@ -39,7 +39,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
-SCHEMA = 2
+SCHEMA = 3
 LEDGER_NAME = "usage.jsonl"
 SEVERITIES = ("P0", "P1", "P2", "P3")
 
@@ -89,11 +89,14 @@ def _git(*args: str, cwd: Path | None = None) -> str:
 def task_key(row: dict[str, Any]) -> tuple[str, str]:
     """Group rows into the unit a cost-per-task question is actually about.
 
-    An explicit `task` id is the real key: one session can run the same loop over
-    several unrelated changes, and without an id their spend merges into one
-    blob. Schema 1 rows predate the id, so they fall back to session+loop, which
-    is what they were implicitly keyed by anyway.
+    A run id is the experimental assignment key. The same corpus task can be
+    replayed under several workflow variants, so grouping on task id would merge
+    independent costs and outcomes. Older rows fall back to task, then session
+    plus loop, preserving their historical grouping.
     """
+    run_id = row.get("run_id")
+    if run_id:
+        return ("run", str(run_id))
     task = row.get("task")
     if task:
         return ("task", str(task))
@@ -277,6 +280,7 @@ def filter_rows(
     provider = getattr(args, "provider", None)
     loop = getattr(args, "loop", None)
     task = getattr(args, "task", None)
+    run_id = getattr(args, "run_id", None)
     branch = getattr(args, "branch", None)
     kind = getattr(args, "kind", None)
     since = getattr(args, "since", None)
@@ -293,6 +297,8 @@ def filter_rows(
         if loop and row.get("loop") != loop:
             continue
         if task and row.get("task") != task:
+            continue
+        if run_id and row.get("run_id") != run_id:
             continue
         if branch and row.get("branch") != branch:
             continue
@@ -862,6 +868,13 @@ def cmd_record(args: argparse.Namespace) -> int:
         "status": args.status,
     }
     row.update(repo_context())
+    run_id = (
+        args.run_id
+        or os.environ.get("MODEL_WORKFLOW_RUN_ID")
+        or os.environ.get("AGENT_LOOPS_RUN_ID")
+    )
+    if run_id:
+        row["run_id"] = run_id
     task = args.task or os.environ.get("AGENT_LOOPS_TASK")
     if task:
         row["task"] = task
@@ -916,6 +929,13 @@ def cmd_close(args: argparse.Namespace) -> int:
         "human": args.human,
     }
     row.update(repo_context())
+    run_id = (
+        args.run_id
+        or os.environ.get("MODEL_WORKFLOW_RUN_ID")
+        or os.environ.get("AGENT_LOOPS_RUN_ID")
+    )
+    if run_id:
+        row["run_id"] = run_id
     task = args.task or os.environ.get("AGENT_LOOPS_TASK")
     if task:
         row["task"] = task
@@ -1099,6 +1119,7 @@ def _add_filters(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--provider", choices=("claude", "codex", "gemini"))
     parser.add_argument("--loop", help="code-review or test-audit")
     parser.add_argument("--task", help="Limit to one task id")
+    parser.add_argument("--run-id", help="Limit to one experimental run id")
     parser.add_argument("--kind", choices=("invocation", "loop_close"))
     parser.add_argument("--since", help="Relative (7d, 12h, 2w) or ISO timestamp")
     parser.add_argument("--last", type=int, help="Keep only the last N matching rows")
@@ -1122,6 +1143,7 @@ def build_parser() -> argparse.ArgumentParser:
     rec.add_argument("--session")
     rec.add_argument("--loop", required=True)
     rec.add_argument("--task", help="Task id joining invocations to one outcome")
+    rec.add_argument("--run-id", help="Unique workflow assignment/run id")
     rec.add_argument("--task-class", help="What kind of work this is")
     rec.add_argument("--role", default="primary", choices=("primary", "secondary"))
     rec.add_argument("--provider", required=True)
@@ -1141,6 +1163,7 @@ def build_parser() -> argparse.ArgumentParser:
     close.add_argument("--loop", required=True)
     close.add_argument("--cycles", required=True, type=int)
     close.add_argument("--task", help="Task id joining invocations to one outcome")
+    close.add_argument("--run-id", help="Unique workflow assignment/run id")
     close.add_argument("--task-class", help="What kind of work this is")
     close.add_argument(
         "--outcome",

@@ -165,12 +165,18 @@ integration gates after every accepted lane lands. Read
 ```bash
 WT=$("$SKILL_DIR/scripts/grok-worktree.sh" create fix-token-refresh)
 BASE=$("$SKILL_DIR/scripts/grok-worktree.sh" base fix-token-refresh)
+RUN_ID=$("$SKILL_DIR/scripts/grok-worktree.sh" run-id fix-token-refresh)
+export MODEL_WORKFLOW_RUN_ID="$RUN_ID"
 ```
 
 The slug names the branch (`grok/fix-token-refresh`), the worktree
 (`.grok-work/fix-token-refresh`), and the state directory
 (`.agents/grok/fix-token-refresh`). Base defaults to current HEAD; use
 `--ref <ref>` to branch from somewhere else.
+
+The generated run ID joins dispatch, verification, and reviewer telemetry. Keep
+`MODEL_WORKFLOW_RUN_ID` exported for the rest of the lane. Reusing a corpus task
+under a different workflow requires a new worktree and a new run ID.
 
 Add `.grok-work/` and `.agents/` to `.gitignore` if they are not there already.
 
@@ -205,8 +211,10 @@ Long tasks: run it in the background and poll, the same pattern `agent-loops`
 uses for reviews.
 
 ```bash
+mkdir -p "$HOME/tmp"
 "$SKILL_DIR/scripts/grok-dispatch.sh" --slug fix-token-refresh \
-  --prompt-file ".agents/grok/fix-token-refresh/spec.md" > /tmp/grok-report.txt 2>/tmp/grok.log &
+  --prompt-file ".agents/grok/fix-token-refresh/spec.md" \
+  > "$HOME/tmp/grok-report.txt" 2>"$HOME/tmp/grok.log" &
 GROK_PID=$!
 while kill -0 $GROK_PID 2>/dev/null; do sleep 15; echo "still running..."; done
 wait $GROK_PID; echo "exit=$?"
@@ -336,7 +344,7 @@ report, every review, and the cost.
 ```
 .grok-work/<slug>/                 disposable worktree, branch grok/<slug>
 .agents/grok/<slug>/
-  state.json                       branch, base sha, session id, cycles, cost
+  state.json                       run id, branch, base sha, session id, cycles, cost
   spec.md                          what you asked for
   cycle-<N>.md                     grok's prose report
   cycle-<N>.json                   raw JSON envelope
@@ -351,9 +359,9 @@ report, every review, and the cost.
   landed.patch                     exactly what went into the working tree
 ```
 
-`grok-worktree.sh status <slug>` prints the summary, including per-cycle cost
-and the running total. Check it before starting a fourth cycle you were not
-planning on.
+`grok-worktree.sh status <slug>` prints the run ID, per-cycle cost, and running
+total. `grok-worktree.sh run-id <slug>` prints only the run ID for shell export.
+Check status before starting another cycle.
 
 `grok-worktree.sh list` shows every task in the repo, which is how you find the
 worktree you abandoned last week.

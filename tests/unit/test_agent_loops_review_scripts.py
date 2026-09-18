@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import stat
 import subprocess
@@ -1965,6 +1966,18 @@ EOF
     codex_args = codex_log.read_text(encoding="utf-8")
     assert "-m gpt-review" in codex_args
     assert '-c model_reasoning_effort="xhigh"' in codex_args
+
+    ledger = Path(env["AGENT_LOOPS_STATE_DIR"]) / "usage.jsonl"
+    metric_rows = [
+        json.loads(line) for line in ledger.read_text(encoding="utf-8").splitlines()
+    ]
+    secondary_metrics = [
+        row for row in metric_rows if row.get("role") == "secondary"
+    ]
+    assert len(secondary_metrics) == 1
+    assert secondary_metrics[0]["provider"] == "codex"
+    assert secondary_metrics[0]["model"] == "gpt-review"
+    assert secondary_metrics[0]["effort"] == "xhigh"
 
 
 @pytest.mark.unit
