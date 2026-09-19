@@ -46,6 +46,20 @@ The v1 scorer is also an instrumentation-gate scorer. It proves that artifact
 identity, evidence integrity, repair history, and reconstruction work. It is not
 a substitute for frozen task-specific correctness rubrics.
 
+The v2 corpus and scorer are the benchmark-readiness calibration set. They keep
+v1 immutable and add six complete sanitized task specifications, exact base and
+accepted control revisions, allowed artifact surfaces, consequence levels, and
+task-specific required check IDs. The checks are implemented by the separately
+hashed `calibration-checks-v1.py` evaluator. The accepted historical revisions
+must pass, their base revisions must fail, and marker-only near misses must fail.
+The historical patch is a positive control, not a byte-for-byte requirement.
+
+Calibration checkouts are produced with `git archive`. They contain no `.git`
+directory or shared object database, so a worker cannot inspect the accepted
+revision through local Git history. A benchmark worker receives only its public
+`task_spec` and the exported base tree. The accepted revision, evaluator script,
+and scorer manifest stay outside the worker-readable checkout.
+
 The only pricing snapshot currently present is `pricing-fixture-v1.json`. It is
 deliberately invalid for real providers. A separately sourced and frozen pricing
 snapshot is required before any paid run.
@@ -71,9 +85,33 @@ python -m claude_ctx_py.experiment score \
   --scorer data/model-workflow-experiment/scorer-v1.json
 ```
 
-The fixture deliberately records a false first completion claim, failed first
-verification, bounded repair, successful second verification, and
+The fixture invokes a pinned local fake-provider subprocess five times, parses
+its structured responses, and records a false first completion claim, failed
+first verification, bounded repair, successful second verification, and
 `accepted_after_repair`. Its costs and tokens are deterministic fake values.
+
+Run the calibration positive and negative controls locally:
+
+```bash
+state_dir="$(mktemp -d "$HOME/tmp/model-workflow-calibration.XXXXXX")"
+python -m claude_ctx_py.experiment calibrate \
+  --repository . \
+  --state-dir "$state_dir/accepted" \
+  --corpus data/model-workflow-experiment/corpus-v2.json \
+  --scorer data/model-workflow-experiment/scorer-v2.json \
+  --revision-source accepted
+python -m claude_ctx_py.experiment calibrate \
+  --repository . \
+  --state-dir "$state_dir/base" \
+  --corpus data/model-workflow-experiment/corpus-v2.json \
+  --scorer data/model-workflow-experiment/scorer-v2.json \
+  --revision-source base
+```
+
+Both commands return success only when every control matches its expected
+disposition. The runner verifies frozen manifest and checker digests, scrubs
+provider and cloud credential variables, enforces required artifacts, and
+rejects changed paths outside the task's allowed surface.
 
 ## Paid-run blocker
 
@@ -90,3 +128,7 @@ Do not enable real providers until all of these remain true:
 5. Complete task specifications and task-specific objective checks are frozen.
 6. Any workflow or scorer change gets a new version. Earlier events are never
    rewritten.
+
+The v2 calibration set does not lift this blocker. It remains Cortex-only, has
+no real-provider pricing, and has not qualified real provider adapters. It is a
+small calibration gate, not evidence for a model ranking.

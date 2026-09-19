@@ -13,6 +13,7 @@ from jsonschema import Draft202012Validator
 from claude_ctx_py.experiment.events import EventStore, reconstruct_run
 from claude_ctx_py.experiment.lifecycle import run_fake_lifecycle
 from claude_ctx_py.experiment.manifests import load_and_verify_manifest
+from claude_ctx_py.experiment.providers import scrubbed_provider_environment
 from claude_ctx_py.experiment.scorer import score_run
 
 
@@ -370,3 +371,52 @@ def test_deterministic_fake_provider_lifecycle_is_reconstructable_and_scoreable(
     corrupted_score = score_run(summary, scorer)
     assert corrupted_score["acceptable"] is False
     assert "objective_check_1_digest_mismatch" in corrupted_score["reasons"]
+
+
+@pytest.mark.unit
+def test_scorer_uses_final_chronological_verification(tmp_path: Path) -> None:
+    result = run_fake_lifecycle(
+        state_dir=tmp_path / "state",
+        corpus_manifest=CORPUS_MANIFEST,
+        scorer_manifest=SCORER_MANIFEST,
+        run_id="pass-then-fail",
+    )
+    store = EventStore(Path(result["event_log"]))
+    events = store.events("pass-then-fail")
+    final = copy.deepcopy(
+        next(event for event in reversed(events) if event["event_type"] == "verification.completed")
+    )
+    final["payload"] = {
+        "attempt": 3,
+        "verified": False,
+        "verification_level": "mechanically_verified",
+        "independent": True,
+        "checks": [],
+    }
+    events.insert(-1, final)
+    for sequence, event in enumerate(events, start=1):
+        event["sequence"] = sequence
+        event["event_id"] = f"pass-then-fail:{sequence:03d}"
+        event["timestamp"] = f"2026-09-17T12:01:{sequence:02d}Z"
+    summary = reconstruct_run(events, "pass-then-fail")
+    score = score_run(summary, load_and_verify_manifest(SCORER_MANIFEST))
+
+    assert score["acceptable"] is False
+    assert "final_verification_failed" in score["reasons"]
+
+
+@pytest.mark.unit
+def test_fake_provider_environment_scrubs_provider_and_cloud_credentials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "secret")
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "secret")
+    monkeypatch.setenv("OPENAI_API_KEY", "secret")
+    monkeypatch.setenv("PATH", "/usr/bin")
+
+    environment = scrubbed_provider_environment()
+
+    assert environment["PATH"] == "/usr/bin"
+    assert "ANTHROPIC_API_KEY" not in environment
+    assert "AWS_ACCESS_KEY_ID" not in environment
+    assert "OPENAI_API_KEY" not in environment

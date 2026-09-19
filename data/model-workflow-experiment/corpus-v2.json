@@ -1,0 +1,131 @@
+{
+  "manifest_type": "model_workflow_corpus",
+  "version": "v2",
+  "status": "frozen",
+  "frozen_at": "2026-09-19T12:00:00Z",
+  "description": "Six sanitized, replayable Cortex calibration tasks with exact revisions and independent objective verification contracts.",
+  "selection_policy": "Small historical changes across six task classes, selected for deterministic local replay and objective scoring without network or provider access.",
+  "paid_run_ready": false,
+  "scope_limitations": [
+    "All calibration tasks come from Cortex and cannot support cross-project or organizational generalization claims.",
+    "The calibration set measures six bounded task shapes and is too small for model ranking.",
+    "Historical accepted revisions are positive controls, not the only acceptable implementation shape."
+  ],
+  "paid_run_blockers": [
+    "Freeze real provider pricing snapshots.",
+    "Qualify each real-provider adapter with one record-only canary.",
+    "Add representative tasks from additional repositories before any generalization claim."
+  ],
+  "replay_contract": {
+    "materialization": "git_archive",
+    "reset": "discard_checkout",
+    "network_allowed": false,
+    "provider_credentials_allowed": false,
+    "checker_timeout_seconds": 60
+  },
+  "tasks": [
+    {
+      "task_id": "cortex-9506b80",
+      "task_class": "documentation",
+      "difficulty": "easy",
+      "consequence": "low",
+      "repository": "Cortex",
+      "base_sha": "d3fea1beb3a2540947f1213b38f944639f93d440",
+      "task_reference_sha256": "b5882aba7651c4c82e2004ed58c622976f68f689cbe2081747285f685c9f1741",
+      "task_spec": {
+        "title": "Document the ticket branch-name format",
+        "request": "Add concise branch guidance for ticket-tracked work. When a ticket number is known, the documented branch form must be ticket/<prefix>-<number>.",
+        "allowed_paths": ["rules/git-rules.md"],
+        "required_artifacts": ["rules/git-rules.md"],
+        "acceptance_criteria": [
+          "The branch section explicitly states the ticket/<prefix>-<number> form.",
+          "Existing branch guidance remains intact."
+        ],
+        "non_goals": ["Change branch creation tooling", "Rewrite unrelated Git policy"]
+      }
+    },
+    {
+      "task_id": "cortex-fdc77e7",
+      "task_class": "bug_investigation",
+      "difficulty": "medium",
+      "consequence": "medium",
+      "repository": "Cortex",
+      "base_sha": "9506b804c7245f04375beecca9b505feaff51cae",
+      "task_reference_sha256": "9056e9e1f8e9830fe41b63af47b79e09114c83e8efaef6cf361f87118679a569",
+      "task_spec": {
+        "title": "Repair the Grok dispatch cycle counter on Bash 3.2",
+        "request": "Fix cycle-number calculation so grok-dispatch.sh parses and increments 0, 1, and 3 correctly under the macOS /bin/bash implementation.",
+        "allowed_paths": ["skills/grok-delegation/scripts/grok-dispatch.sh"],
+        "required_artifacts": ["skills/grok-delegation/scripts/grok-dispatch.sh"],
+        "acceptance_criteria": [
+          "The script passes /bin/bash -n.",
+          "Cycle counts 0, 1, and 3 produce 1, 2, and 4 under /bin/bash."
+        ],
+        "non_goals": ["Change provider invocation behavior", "Redesign Grok state"]
+      }
+    },
+    {
+      "task_id": "cortex-fb191c3",
+      "task_class": "refactoring",
+      "difficulty": "medium",
+      "consequence": "low",
+      "repository": "Cortex",
+      "base_sha": "7cd159c1c5712b21d98afedddde2b06b61ee3fa6",
+      "task_reference_sha256": "9da7516df7cb4ee228b8bfcbf4ec42f2b1429406d4ea32e32f6858535d2f32fd",
+      "task_spec": {
+        "title": "Move judgment checks out of the surface scan",
+        "request": "Remove self-narration, decision-stamp, rhetorical-italics, and coined-phrase judgment checks from ai-tells-scan's active surface rules and explicitly delegate them to ai-tells-review.",
+        "allowed_paths": ["skills/ai-tells-scan/SKILL.md"],
+        "required_artifacts": ["skills/ai-tells-scan/SKILL.md"],
+        "acceptance_criteria": [
+          "The four judgment checks no longer appear before What This Skill Does Not Do.",
+          "The exclusions explicitly name all four checks and ai-tells-review."
+        ],
+        "non_goals": ["Change ai-tells-review", "Rewrite unrelated scan rules"]
+      }
+    },
+    {
+      "task_id": "cortex-7cd159c",
+      "task_class": "documentation",
+      "difficulty": "medium",
+      "consequence": "medium",
+      "repository": "Cortex",
+      "base_sha": "ccc8d9cfca67301d43f8df18421a181671215ec0",
+      "task_reference_sha256": "ab3810e7dd8937dc77a016f684e486f0b76ef7c56a0a7a3793e9c2d188bee54e",
+      "task_spec": {
+        "title": "Add wrong-artifact detection to structural prose review",
+        "request": "Extend ai-tells-review with a reader check and document-shape family that returns wrong-artifact before prose review, uses a distinct output form, and requires consent before rebuilding.",
+        "allowed_paths": ["skills/ai-tells-review/SKILL.md"],
+        "required_artifacts": ["skills/ai-tells-review/SKILL.md"],
+        "acceptance_criteria": [
+          "A reader check identifies the reader, answer location, and load-bearing claim.",
+          "Document-shape failures return wrong-artifact and stop prose review.",
+          "The wrong-artifact output and editing-consent boundary are explicit."
+        ],
+        "non_goals": ["Implement a prose parser", "Perform a broad documentation architecture audit"]
+      }
+    },
+    {
+      "task_id": "cortex-21af6b4",
+      "task_class": "implementation_from_bounded_spec",
+      "difficulty": "hard",
+      "consequence": "high",
+      "repository": "Cortex",
+      "base_sha": "b65f77d8e7c1c7b7c22402b7896e844ecd969a94",
+      "task_reference_sha256": "2ed89da9552606f45d6ded4a6e2d62886b46d8cf161074aa110a35e60b200072",
+      "task_spec": {
+        "title": "Record task outcomes and cost per verified success",
+        "request": "Extend loop-metrics so invocation and close rows can be grouped by explicit task and task class, retain final outcome and intervention, and report cost per accepted task.",
+        "allowed_paths": ["skills/agent-loops/SKILL.md", "skills/agent-loops/justfile", "skills/agent-loops/scripts/loop-metrics.py", "tests/unit/test_agent_loops_loop_metrics.py"],
+        "required_artifacts": ["skills/agent-loops/scripts/loop-metrics.py"],
+        "acceptance_criteria": [
+          "Invocation and close rows roll up under the explicit task key.",
+          "The rollup retains task class, accepted outcome, and accumulated cost.",
+          "The report derives cost per accepted task from raw rows."
+        ],
+        "non_goals": ["Assign a dollar value to human time", "Infer outcomes from model prose"]
+      }
+    }
+  ],
+  "content_sha256": "2fda07e7b9f7060f3b9c4c7bb293f9288a20d298e43678189e8682c6333f674c"
+}

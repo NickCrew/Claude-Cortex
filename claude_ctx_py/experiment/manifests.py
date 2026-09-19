@@ -60,15 +60,116 @@ def _validate_manifest_contract(manifest: dict[str, Any]) -> None:
                 )
             if task.get("difficulty") not in {"easy", "medium", "hard"}:
                 raise ValueError(f"task {task.get('task_id')} has invalid difficulty")
+            if manifest.get("version") == "v2":
+                _validate_calibration_task(task)
     elif manifest_type == "model_workflow_scorer":
         weights = manifest.get("weights")
-        if not isinstance(weights, dict) or not weights:
-            raise ValueError("scorer manifest must define weights")
-        if int(manifest.get("acceptance_threshold", 0)) <= 0:
-            raise ValueError("scorer acceptance threshold must be positive")
+        contracts = manifest.get("task_class_contracts")
+        if isinstance(contracts, dict) and contracts:
+            for task_class, contract in contracts.items():
+                if not isinstance(contract, dict) or not contract.get("contract_id"):
+                    raise ValueError(
+                        f"scorer task class {task_class} lacks a contract id"
+                    )
+                dimensions = contract.get("required_dimensions")
+                if not isinstance(dimensions, list) or not dimensions:
+                    raise ValueError(
+                        f"scorer task class {task_class} lacks required dimensions"
+                    )
+            evaluator = manifest.get("evaluator")
+            if not isinstance(evaluator, dict):
+                raise ValueError("scorer task contracts require an evaluator")
+            checker_digest = evaluator.get("checker_sha256")
+            if not isinstance(checker_digest, str) or not re.fullmatch(
+                r"[0-9a-f]{64}", checker_digest
+            ):
+                raise ValueError("scorer evaluator has invalid checker sha256")
+            task_contracts = manifest.get("task_contracts")
+            if not isinstance(task_contracts, dict) or not task_contracts:
+                raise ValueError("scorer must define task contracts")
+            for task_id, contract in task_contracts.items():
+                if not isinstance(contract, dict):
+                    raise ValueError(f"scorer task {task_id} has invalid contract")
+                revision = contract.get("accepted_result_ref")
+                if not isinstance(revision, str) or not re.fullmatch(
+                    r"[0-9a-f]{40}", revision
+                ):
+                    raise ValueError(
+                        f"scorer task {task_id} has invalid accepted revision"
+                    )
+                checks = contract.get("required_check_ids")
+                if (
+                    not isinstance(checks, list)
+                    or not checks
+                    or len(set(checks)) != len(checks)
+                ):
+                    raise ValueError(
+                        f"scorer task {task_id} must define unique required checks"
+                    )
+                task_class = contract.get("task_class")
+                class_contract = contracts.get(task_class)
+                if not isinstance(class_contract, dict):
+                    raise ValueError(
+                        f"scorer task {task_id} references unknown task class"
+                    )
+                dimensions = contract.get("dimension_check_ids")
+                if not isinstance(dimensions, dict) or not dimensions:
+                    raise ValueError(
+                        f"scorer task {task_id} must map checks to dimensions"
+                    )
+                known_dimensions = set(class_contract["required_dimensions"])
+                if not set(dimensions).issubset(known_dimensions):
+                    raise ValueError(
+                        f"scorer task {task_id} maps an unknown dimension"
+                    )
+                mapped_checks = {
+                    check_id
+                    for dimension_checks in dimensions.values()
+                    if isinstance(dimension_checks, list)
+                    for check_id in dimension_checks
+                }
+                if mapped_checks != set(checks):
+                    raise ValueError(
+                        f"scorer task {task_id} dimension mapping must cover checks"
+                    )
+        else:
+            if not isinstance(weights, dict) or not weights:
+                raise ValueError("scorer manifest must define weights or task contracts")
+            if int(manifest.get("acceptance_threshold", 0)) <= 0:
+                raise ValueError("scorer acceptance threshold must be positive")
     elif manifest_type == "model_workflow_pricing":
         rates = manifest.get("rates")
         if not isinstance(rates, dict) or not rates:
             raise ValueError("pricing manifest must define model rates")
     else:
         raise ValueError(f"unsupported manifest_type: {manifest_type}")
+
+
+def _validate_calibration_task(task: dict[str, Any]) -> None:
+    task_id = task.get("task_id")
+    if task.get("consequence") not in {"low", "medium", "high"}:
+        raise ValueError(f"task {task_id} has invalid consequence")
+    for field in ("base_sha",):
+        value = task.get(field)
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{40}", value):
+            raise ValueError(f"task {task_id} has invalid {field}")
+    spec = task.get("task_spec")
+    if not isinstance(spec, dict):
+        raise ValueError(f"task {task_id} must define task_spec")
+    for field in (
+        "title",
+        "request",
+        "allowed_paths",
+        "required_artifacts",
+        "acceptance_criteria",
+        "non_goals",
+    ):
+        if not spec.get(field):
+            raise ValueError(f"task {task_id} task_spec missing {field}")
+    spec_digest = hashlib.sha256(
+        json.dumps(
+            spec, separators=(",", ":"), sort_keys=True, ensure_ascii=True
+        ).encode("utf-8")
+    ).hexdigest()
+    if spec_digest != task.get("task_reference_sha256"):
+        raise ValueError(f"task {task_id} task specification digest mismatch")

@@ -1,0 +1,85 @@
+{
+  "manifest_type": "model_workflow_scorer",
+  "version": "v2",
+  "status": "frozen",
+  "frozen_at": "2026-09-19T12:00:00Z",
+  "description": "Task-class-specific pass/fail contracts for the six-task Cortex calibration subset.",
+  "purpose": "benchmark_readiness_calibration",
+  "paid_run_ready": false,
+  "scope_limitations": [
+    "The scorer covers only the six frozen calibration task shapes.",
+    "All required objective checks are conjunctive; it does not award partial acceptance.",
+    "It does not establish provider adapter compatibility or real pricing accuracy."
+  ],
+  "scoring_policy": {
+    "acceptance": "all_required_checks_pass",
+    "missing_check": "fail_closed",
+    "checker_error": "fail_closed",
+    "model_metadata_used": false,
+    "reasoning_transcript_used": false,
+    "historical_patch_identity_required": false
+  },
+  "evaluator": {
+    "checker_path": "calibration-checks-v1.py",
+    "checker_sha256": "2dcb6bf03e866d1e30b169558b6b03c341b631b6395962ed7cab4eb60a93aa57",
+    "worker_visible": false
+  },
+  "task_contracts": {
+    "cortex-9506b80": {
+      "task_class": "documentation",
+      "accepted_result_ref": "9506b804c7245f04375beecca9b505feaff51cae",
+      "required_check_ids": ["ticket-format-present", "existing-branch-guidance-preserved"],
+      "dimension_check_ids": {
+        "required_content_present": ["ticket-format-present"],
+        "existing_content_preserved": ["existing-branch-guidance-preserved"]
+      }
+    },
+    "cortex-fdc77e7": {
+      "task_class": "bug_investigation",
+      "accepted_result_ref": "fdc77e7ae909bbb73f39c045c6dfeb55fd5069cb",
+      "required_check_ids": ["bash32-syntax", "cycle-increments", "dispatch-flow-preserved"],
+      "dimension_check_ids": {
+        "runtime_syntax": ["bash32-syntax"],
+        "reproduced_behavior_fixed": ["cycle-increments"],
+        "existing_flow_preserved": ["dispatch-flow-preserved"]
+      }
+    },
+    "cortex-fb191c3": {
+      "task_class": "refactoring",
+      "accepted_result_ref": "fb191c3d6d1d08dc752d5b9e7e2274b8b83df5dd",
+      "required_check_ids": ["judgment-checks-delegated", "review-skill-named", "surface-scan-preserved"],
+      "dimension_check_ids": {
+        "responsibility_removed": ["judgment-checks-delegated"],
+        "replacement_boundary_explicit": ["review-skill-named"],
+        "remaining_behavior_preserved": ["surface-scan-preserved"]
+      }
+    },
+    "cortex-7cd159c": {
+      "task_class": "documentation",
+      "accepted_result_ref": "7cd159c1c5712b21d98afedddde2b06b61ee3fa6",
+      "required_check_ids": ["review-core-preserved", "reader-check", "wrong-artifact-verdict", "document-shape-family", "editing-consent-boundary"],
+      "dimension_check_ids": {
+        "required_content_present": ["reader-check", "wrong-artifact-verdict", "document-shape-family"],
+        "existing_content_preserved": ["review-core-preserved"],
+        "mutation_boundary_explicit": ["editing-consent-boundary"]
+      }
+    },
+    "cortex-21af6b4": {
+      "task_class": "implementation_from_bounded_spec",
+      "accepted_result_ref": "21af6b442fc50ff1d2bd15bbaddb18747a6ba170",
+      "required_check_ids": ["task-rollup", "cost-per-success"],
+      "dimension_check_ids": {
+        "task_identity_and_outcome_rollup": ["task-rollup"],
+        "cost_per_success": ["cost-per-success"]
+      }
+    }
+  },
+  "task_class_contracts": {
+    "documentation": {"contract_id": "documentation-v1", "required_dimensions": ["required_content_present", "existing_content_preserved", "mutation_boundary_explicit"]},
+    "configuration_analysis": {"contract_id": "configuration-analysis-v1", "required_dimensions": ["configuration_parses", "invalid_target_absent", "existing_configuration_preserved"]},
+    "bug_investigation": {"contract_id": "bug-investigation-v1", "required_dimensions": ["runtime_syntax", "reproduced_behavior_fixed", "existing_flow_preserved"]},
+    "refactoring": {"contract_id": "refactoring-v1", "required_dimensions": ["responsibility_removed", "replacement_boundary_explicit", "remaining_behavior_preserved"]},
+    "implementation_from_bounded_spec": {"contract_id": "bounded-implementation-v1", "required_dimensions": ["task_identity_and_outcome_rollup", "cost_per_success"]}
+  },
+  "content_sha256": "4e50cc86377811f71565032fb8fabe320d9760d6be900e1efcb29cc226527901"
+}

@@ -30,15 +30,17 @@ def _artifact_checks(events: list[dict[str, Any]]) -> tuple[bool, list[str]]:
 
 def _verification_checks(events: list[dict[str, Any]]) -> tuple[bool, list[str]]:
     reasons: list[str] = []
-    successful = [
+    completed = [
         event["payload"]
         for event in events
         if event["event_type"] == "verification.completed"
-        and event["payload"].get("verified") is True
     ]
-    if not successful:
+    if not completed:
         return False, ["objective_verification_missing"]
-    checks = successful[-1].get("checks")
+    final = completed[-1]
+    if final.get("verified") is not True:
+        return False, ["final_verification_failed"]
+    checks = final.get("checks")
     if not isinstance(checks, list) or not checks:
         return False, ["objective_check_evidence_missing"]
     for index, check in enumerate(checks, start=1):

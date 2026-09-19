@@ -59,7 +59,18 @@ def test_complete_repaired_run_reconstructs_and_scores_from_jsonl(
     )
     assert fake.returncode == 0, fake.stderr
     event_log = Path(json.loads(fake.stdout)["event_log"])
+    fake_result = json.loads(fake.stdout)
+    invocation_log = Path(fake_result["provider_invocation_log"])
     assert event_log.is_relative_to(tmp_path)
+    assert invocation_log.is_relative_to(tmp_path)
+    invocations = [json.loads(line) for line in invocation_log.read_text().splitlines()]
+    assert [(item["stage"], item["attempt"]) for item in invocations] == [
+        ("controller", 1),
+        ("worker", 1),
+        ("verifier", 1),
+        ("repair", 2),
+        ("verifier", 2),
+    ]
 
     reconstructed = _run(
         ["reconstruct", "--events", str(event_log), "--run-id", run_id], env
@@ -105,3 +116,36 @@ def test_complete_repaired_run_reconstructs_and_scores_from_jsonl(
 
     production_ledger = tmp_path / "agent-loops-state" / "usage.jsonl"
     assert not production_ledger.exists()
+
+
+@pytest.mark.integration
+def test_fake_lifecycle_fails_closed_when_provider_fixture_is_missing(
+    tmp_path: Path,
+) -> None:
+    env = os.environ.copy()
+    env.update(
+        {
+            "HOME": str(tmp_path / "home"),
+            "XDG_STATE_HOME": str(tmp_path / "xdg-state"),
+            "AGENT_LOOPS_STATE_DIR": str(tmp_path / "agent-loops-state"),
+        }
+    )
+    result = _run(
+        [
+            "fake-run",
+            "--state-dir",
+            str(tmp_path / "state"),
+            "--corpus",
+            str(CORPUS),
+            "--scorer",
+            str(SCORER),
+            "--run-id",
+            "missing-provider",
+            "--fake-provider",
+            str(tmp_path / "does-not-exist"),
+        ],
+        env,
+    )
+    assert result.returncode != 0
+    assert "fake provider executable not found" in result.stderr
+    assert not (tmp_path / "agent-loops-state" / "usage.jsonl").exists()
