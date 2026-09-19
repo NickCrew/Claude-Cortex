@@ -102,4 +102,3 @@ def invoke_fake_provider(
     if response["provider"] != "fake" or response["model"] != model:
         raise ValueError("fake provider response identity mismatch")
     return response
-
