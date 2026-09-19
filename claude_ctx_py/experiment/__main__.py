@@ -11,6 +11,7 @@ from .calibration import validate_calibration_pair, verify_revision
 from .events import EventStore, reconstruct_run
 from .lifecycle import run_fake_lifecycle
 from .manifests import load_and_verify_manifest
+from .providers import qualify_adapter_records, replay_provider_record
 from .scorer import score_run
 
 
@@ -49,6 +50,20 @@ def build_parser() -> argparse.ArgumentParser:
         "--revision-source", choices=("accepted", "base"), required=True
     )
     calibration.add_argument("--task-id", action="append", default=[])
+
+    replay = sub.add_parser(
+        "replay-provider", help="normalize one immutable provider record offline"
+    )
+    replay.add_argument(
+        "--provider", choices=("claude", "codex", "grok-cli"), required=True
+    )
+    replay.add_argument("--record", type=Path, required=True)
+    replay.add_argument("--expected-sha256", required=True)
+
+    adapters = sub.add_parser(
+        "qualify-adapters", help="replay all frozen adapter contract fixtures"
+    )
+    adapters.add_argument("--qualification", type=Path, required=True)
     return parser
 
 
@@ -78,6 +93,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             "content_sha256": manifest["content_sha256"],
             "valid": True,
         }
+    elif args.command == "replay-provider":
+        result = replay_provider_record(
+            args.provider,
+            args.record,
+            expected_sha256=args.expected_sha256,
+        )
+    elif args.command == "qualify-adapters":
+        qualification = load_and_verify_manifest(args.qualification)
+        result = qualify_adapter_records(
+            qualification, manifest_path=args.qualification.resolve()
+        )
     else:
         corpus = load_and_verify_manifest(args.corpus)
         scorer = load_and_verify_manifest(args.scorer)

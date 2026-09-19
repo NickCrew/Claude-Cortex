@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"codex-fixture-run-001"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item-001","type":"agent_message","text":"Synthetic Codex verification result."}}
+{"type":"turn.completed","usage":{"input_tokens":210,"cached_input_tokens":100,"cache_write_input_tokens":15,"output_tokens":50,"reasoning_output_tokens":13}}

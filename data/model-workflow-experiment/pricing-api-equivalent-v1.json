@@ -1,0 +1,98 @@
+{
+  "manifest_type": "model_workflow_pricing",
+  "version": "api-equivalent-v1",
+  "status": "frozen",
+  "frozen_at": "2026-09-19T00:00:00Z",
+  "description": "Public API-equivalent standard-tier pricing assumptions. Exact model and route identity is required. This snapshot does not authorize paid runs.",
+  "currency": "USD",
+  "paid_run_ready": false,
+  "pricing_sources": [
+    {
+      "provider": "anthropic",
+      "source_url": "https://platform.claude.com/docs/en/about-claude/pricing",
+      "accessed_at": "2026-09-19",
+      "scope": "Claude API standard pricing and prompt-cache multipliers"
+    },
+    {
+      "provider": "openai",
+      "source_url": "https://developers.openai.com/api/docs/models/gpt-5.6-sol",
+      "accessed_at": "2026-09-19",
+      "scope": "GPT-5.6 Sol standard API promotional pricing and long-context multiplier"
+    },
+    {
+      "provider": "aws-bedrock",
+      "source_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-xai-grok-4-6.html",
+      "accessed_at": "2026-09-19",
+      "scope": "Grok 4.6 Standard tier by Bedrock inference route"
+    }
+  ],
+  "assumptions": [
+    "Subscription fees and private discounts are excluded.",
+    "Tool-call, search, data-residency, priority, fast, flex, and batch charges are excluded.",
+    "A run whose exact model, service tier, route, or cache-write duration is not represented must fail cost derivation.",
+    "The Claude CLI alias sonnet must be resolved to an exact returned model before pricing.",
+    "GPT-5.6 Sol requests over 272000 input tokens use the documented full-request long-context multiplier."
+  ],
+  "rates": {
+    "claude-sonnet-5": {
+      "provider": "anthropic",
+      "service_tier": "standard",
+      "route": "claude-api-global",
+      "input_token_semantics": "exclusive_of_cache",
+      "input_per_million": 2.0,
+      "output_per_million": 10.0,
+      "cache_read_per_million": 0.2,
+      "cache_write_per_million": null,
+      "cache_write_5m_per_million": 2.5,
+      "cache_write_1h_per_million": 4.0
+    },
+    "gpt-5.6-sol": {
+      "provider": "openai",
+      "service_tier": "standard",
+      "route": "responses-api",
+      "input_token_semantics": "includes_cache_read",
+      "input_per_million": 4.0,
+      "output_per_million": 20.0,
+      "cache_read_per_million": 0.4,
+      "cache_write_per_million": 5.0,
+      "long_context_threshold_tokens": 272000,
+      "long_context_rates": {
+        "input_per_million": 8.0,
+        "output_per_million": 30.0,
+        "cache_read_per_million": 0.8,
+        "cache_write_per_million": 10.0
+      }
+    },
+    "xai.grok-4.6": {
+      "provider": "aws-bedrock",
+      "service_tier": "standard",
+      "route": "in-region",
+      "input_token_semantics": "includes_cache_read",
+      "input_per_million": 2.2,
+      "output_per_million": 6.6,
+      "cache_read_per_million": 0.55,
+      "cache_write_per_million": null
+    },
+    "us.xai.grok-4.6": {
+      "provider": "aws-bedrock",
+      "service_tier": "standard",
+      "route": "geo-cris",
+      "input_token_semantics": "includes_cache_read",
+      "input_per_million": 2.2,
+      "output_per_million": 6.6,
+      "cache_read_per_million": 0.55,
+      "cache_write_per_million": null
+    },
+    "global.xai.grok-4.6": {
+      "provider": "aws-bedrock",
+      "service_tier": "standard",
+      "route": "global-cris",
+      "input_token_semantics": "includes_cache_read",
+      "input_per_million": 2.0,
+      "output_per_million": 6.0,
+      "cache_read_per_million": 0.5,
+      "cache_write_per_million": null
+    }
+  },
+  "content_sha256": "ccf4fd305537d97b02f14e8f1144165306c0e296c17fbc1016b64e1bf1ffc3bf"
+}

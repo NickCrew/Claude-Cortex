@@ -1,0 +1,32 @@
+{
+  "type": "result",
+  "subtype": "success",
+  "is_error": false,
+  "duration_ms": 1210,
+  "duration_api_ms": 1175,
+  "num_turns": 1,
+  "result": "Synthetic Claude verification result.",
+  "session_id": "claude-fixture-run-001",
+  "total_cost_usd": 0.001234,
+  "usage": {
+    "input_tokens": 110,
+    "cache_creation_input_tokens": 20,
+    "cache_read_input_tokens": 30,
+    "output_tokens": 40,
+    "output_tokens_details": {
+      "thinking_tokens": 7
+    }
+  },
+  "modelUsage": {
+    "claude-sonnet-4-5-20250929": {
+      "inputTokens": 110,
+      "outputTokens": 40,
+      "cacheReadInputTokens": 30,
+      "cacheCreationInputTokens": 20,
+      "webSearchRequests": 0,
+      "costUSD": 0.001234,
+      "contextWindow": 200000,
+      "maxOutputTokens": 64000
+    }
+  }
+}

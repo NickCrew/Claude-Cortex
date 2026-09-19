@@ -1,0 +1,22 @@
+{
+  "text": "Synthetic Grok verification result.",
+  "stopReason": "end_turn",
+  "sessionId": "grok-fixture-run-001",
+  "requestId": "grok-fixture-request-001",
+  "num_turns": 2,
+  "total_cost_usd": 0.00091,
+  "modelUsage": {
+    "xai.grok-4.6": {
+      "inputTokens": 310,
+      "outputTokens": 60,
+      "cacheReadInputTokens": 100,
+      "costUSD": 0.00091
+    }
+  },
+  "usage": {
+    "input_tokens": 310,
+    "output_tokens": 60,
+    "cache_read_tokens": 100,
+    "total_tokens": 370
+  }
+}

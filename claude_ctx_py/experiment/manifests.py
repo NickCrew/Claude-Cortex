@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -141,6 +142,60 @@ def _validate_manifest_contract(manifest: dict[str, Any]) -> None:
         rates = manifest.get("rates")
         if not isinstance(rates, dict) or not rates:
             raise ValueError("pricing manifest must define model rates")
+        if manifest.get("paid_run_ready") is True:
+            sources = manifest.get("pricing_sources")
+            if not isinstance(sources, list) or not sources:
+                raise ValueError("paid pricing manifest must define pricing sources")
+        for model, model_rates in rates.items():
+            if not isinstance(model_rates, dict):
+                raise ValueError(f"pricing rate for {model} must be an object")
+            semantics = model_rates.get(
+                "input_token_semantics", "includes_cache_read"
+            )
+            if semantics not in {"includes_cache_read", "exclusive_of_cache"}:
+                raise ValueError(f"pricing rate for {model} has invalid semantics")
+            for field in (
+                "input_per_million",
+                "output_per_million",
+                "cache_read_per_million",
+                "cache_write_per_million",
+            ):
+                value = model_rates.get(field)
+                if value is not None and (
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not math.isfinite(float(value))
+                    or value < 0
+                ):
+                    raise ValueError(f"pricing rate for {model} has invalid {field}")
+    elif manifest_type == "model_workflow_adapter_qualification":
+        if not isinstance(manifest.get("parser_version"), str):
+            raise ValueError("adapter qualification parser version is missing")
+        parser_digest = manifest.get("parser_sha256")
+        if not isinstance(parser_digest, str) or not re.fullmatch(
+            r"[0-9a-f]{64}", parser_digest
+        ):
+            raise ValueError("adapter qualification parser digest is invalid")
+        required = manifest.get("required_providers")
+        providers = manifest.get("providers")
+        if not isinstance(required, list) or not required or len(set(required)) != len(
+            required
+        ):
+            raise ValueError("adapter qualification requires unique providers")
+        if not isinstance(providers, dict) or set(providers) != set(required):
+            raise ValueError("adapter qualification provider set must be exact")
+        for provider in required:
+            qualification = providers[provider]
+            if not isinstance(qualification, dict):
+                raise ValueError(f"adapter qualification for {provider} is invalid")
+            digest = qualification.get("fixture_sha256")
+            if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                raise ValueError(f"adapter qualification for {provider} has bad digest")
+            for field in ("record_replay_passed", "canary_passed"):
+                if type(qualification.get(field)) is not bool:
+                    raise ValueError(
+                        f"adapter qualification for {provider} has invalid {field}"
+                    )
     else:
         raise ValueError(f"unsupported manifest_type: {manifest_type}")
 

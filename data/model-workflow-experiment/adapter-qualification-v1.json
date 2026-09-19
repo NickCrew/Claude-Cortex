@@ -1,0 +1,44 @@
+{
+  "manifest_type": "model_workflow_adapter_qualification",
+  "version": "adapter-qualification-v1",
+  "status": "frozen",
+  "frozen_at": "2026-09-19T00:00:00Z",
+  "description": "Offline record/replay qualification against synthetic contract fixtures. No provider canary has run and paid execution remains disabled.",
+  "parser_version": "provider-record-v1",
+  "parser_sha256": "119522f0f1b62180af432de6ee20c97552ff14e5b359e293790ee953d8132e1d",
+  "paid_run_ready": false,
+  "required_providers": ["claude", "codex", "grok-cli"],
+  "providers": {
+    "claude": {
+      "cli_version": "2.1.278 (Claude Code)",
+      "fixture": "../../tests/fixtures/model_workflow_providers/claude-complete.json",
+      "fixture_sha256": "b78d1416e31399ae4b5e41cbc3887e4636b1bd3427a34fa01527d129db2651e1",
+      "record_replay_passed": true,
+      "canary_passed": false,
+      "identity_status": "resolved_from_single_model_usage_entry"
+    },
+    "codex": {
+      "cli_version": "codex-cli 0.146.0",
+      "fixture": "../../tests/fixtures/model_workflow_providers/codex-complete.jsonl",
+      "fixture_sha256": "84e88bdc30729a7de1f508f7be21981ac8f5edbd5f857dc8f5671f0356be24b1",
+      "record_replay_passed": true,
+      "canary_passed": false,
+      "identity_status": "requested_model_must_be_captured_invocation_side"
+    },
+    "grok-cli": {
+      "cli_version": "grok 1.0.34 (3736acbc8658) [stable]",
+      "fixture": "../../tests/fixtures/model_workflow_providers/grok-complete.json",
+      "fixture_sha256": "c1409d1d665faa3755a800af70cccfa00ed7cdf7568b0e4570ff0f42f263974b",
+      "record_replay_passed": true,
+      "canary_passed": false,
+      "identity_status": "resolved_from_single_model_usage_entry"
+    }
+  },
+  "known_limits": [
+    "Fixtures are synthetic contract records, not captured live canaries.",
+    "Codex exec JSONL does not report resolved model identity in the qualified normal path.",
+    "Grok CLI envelopes are not interchangeable with raw Amazon Bedrock responses.",
+    "No provider adapter is authorized for comparative paid execution."
+  ],
+  "content_sha256": "e6927ea806ef2c0f84e277b8a6a7dfab753a6c0a429de6ac951e5cdc8c656c21"
+}

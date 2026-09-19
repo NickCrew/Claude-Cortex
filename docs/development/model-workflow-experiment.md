@@ -60,9 +60,38 @@ revision through local Git history. A benchmark worker receives only its public
 `task_spec` and the exported base tree. The accepted revision, evaluator script,
 and scorer manifest stay outside the worker-readable checkout.
 
-The only pricing snapshot currently present is `pricing-fixture-v1.json`. It is
-deliberately invalid for real providers. A separately sourced and frozen pricing
-snapshot is required before any paid run.
+`pricing-api-equivalent-v1.json` freezes public standard-tier assumptions for
+exact Claude Sonnet 5, GPT-5.6 Sol, and Grok 4.6 billing routes. It stores source
+URLs, retrieval date, token semantics, route, tier, cache rates, and the OpenAI
+long-context threshold. It remains `paid_run_ready: false`. An invocation whose
+exact model, route, tier, or cache-write duration is unknown cannot be priced by
+substitution. Subscription charges and private discounts are not experiment
+costs.
+
+## Provider record/replay gate
+
+`adapter-qualification-v1.json` binds the parser version, local CLI versions,
+synthetic provider-contract fixture paths, and their capture-time SHA-256
+digests. The offline replay command requires those expected digests and never
+discovers or invokes a provider binary:
+
+```bash
+python -m claude_ctx_py.experiment qualify-adapters \
+  --qualification data/model-workflow-experiment/adapter-qualification-v1.json
+```
+
+Claude and Grok model identity is accepted only from an exact one-entry
+`modelUsage` map. Codex `exec --json` does not report a resolved model in the
+qualified normal event stream, so replay records `model: null`. A future Codex
+capture must retain the requested full model, exact command configuration, CLI
+version, and executable digest as invocation-side evidence. It must not present
+that requested identity as provider-resolved identity.
+
+Provider session and request identifiers remain distinct in normalized output.
+Well-formed unsuccessful terminal records preserve any reported token and cost
+measurements. Malformed, ambiguous, contradictory, mutated, or unpriced records
+fail closed. Grok CLI envelopes are a separate contract from raw Amazon Bedrock
+responses.
 
 ## Offline gate
 
@@ -128,7 +157,14 @@ Do not enable real providers until all of these remain true:
 5. Complete task specifications and task-specific objective checks are frozen.
 6. Any workflow or scorer change gets a new version. Earlier events are never
    rewritten.
+7. Every provider adapter passes a record-only canary for its exact CLI/API
+   version, model, and billing route. Raw stdout and stderr must be hashed before
+   parsing, then reproduce the same normalized record during offline replay.
+8. A canary records the invocation start before launch, uses an isolated state
+   directory and nonce-only prompt, disables tools and fallback, and enforces
+   hard timeout and output limits. It never contributes to benchmark scores.
 
-The v2 calibration set does not lift this blocker. It remains Cortex-only, has
-no real-provider pricing, and has not qualified real provider adapters. It is a
-small calibration gate, not evidence for a model ranking.
+The v2 calibration set and offline adapter fixtures do not lift this blocker.
+The corpus remains Cortex-only, and no live provider canary has qualified the
+adapters. These artifacts are instrumentation gates, not evidence for a model
+ranking.
