@@ -168,3 +168,29 @@ The v2 calibration set and offline adapter fixtures do not lift this blocker.
 The corpus remains Cortex-only, and no live provider canary has qualified the
 adapters. These artifacts are instrumentation gates, not evidence for a model
 ranking.
+
+### Record-only canary harness
+
+`claude_ctx_py.experiment.canary` implements the separate provider-canary
+lifecycle. It writes a global append-only `canary-events.jsonl` ledger and
+private per-run raw stdout, stderr, and record artifacts under
+`canaries/<run_id>`. The `provider-canary-v1` event contract is frozen in
+`data/model-workflow-experiment/provider-canary-event-v1.schema.json`.
+
+The runner persists and fsyncs `canary.started` before process launch, uses an
+exact absolute executable plus SHA-256, provides an isolated working directory
+and scrubbed environment, kills the process group on timeout, hashes raw output
+before parsing, detects repository mutation including changes to an already
+dirty file, and supports digest-bound offline replay. Canary records are
+explicitly rejected by the benchmark scorer.
+
+Deterministic fake-provider tests cover success, timeout, nonzero exit,
+malformed output, nonce mismatch, output overflow, repository mutation,
+executable mismatch, replay, event schema validation, and readiness evidence
+binding. These tests do not qualify a real provider or authorize paid work.
+
+Authenticated canaries remain blocked. In particular, the pinned Codex CLI
+does not provide a hard output-token or dollar cap, and generic caller-supplied
+arguments are not an authorized paid-provider interface. Provider-specific
+argument builders, runtime version checks, exact credential-route isolation,
+and a frozen pricing identity must land before a real canary is attempted.

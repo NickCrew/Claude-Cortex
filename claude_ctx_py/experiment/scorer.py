@@ -72,6 +72,11 @@ def score_run(
     reconstruction: dict[str, Any], scorer_manifest: dict[str, Any]
 ) -> dict[str, Any]:
     """Score only artifact and verification evidence, not model narratives."""
+    if (
+        reconstruction.get("record_type") == "provider_canary"
+        or reconstruction.get("excluded_from_benchmark") is True
+    ):
+        raise ValueError("provider canaries are not eligible for benchmark scoring")
     events = reconstruction.get("events")
     if not isinstance(events, list):
         raise ValueError("reconstruction must include raw events")

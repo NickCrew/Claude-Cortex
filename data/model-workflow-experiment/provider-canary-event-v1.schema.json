@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cortex.local/schema/provider-canary-event-v1.json",
+  "title": "Provider qualification canary event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "event_id",
+    "canary_run_id",
+    "sequence",
+    "timestamp",
+    "event_type",
+    "provider",
+    "requested_model",
+    "excluded_from_benchmark",
+    "payload"
+  ],
+  "properties": {
+    "schema_version": {"const": "provider-canary-v1"},
+    "event_id": {"type": "string", "minLength": 1},
+    "canary_run_id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"},
+    "sequence": {"type": "integer", "minimum": 1},
+    "timestamp": {"type": "string", "format": "date-time"},
+    "event_type": {"enum": ["canary.started", "canary.completed", "canary.failed"]},
+    "provider": {"enum": ["claude", "codex", "grok-cli"]},
+    "requested_model": {"type": "string", "minLength": 1},
+    "excluded_from_benchmark": {"const": true},
+    "payload": {"type": "object"}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"event_type": {"const": "canary.started"}}},
+      "then": {"properties": {"sequence": {"const": 1}}}
+    },
+    {
+      "if": {"properties": {"event_type": {"enum": ["canary.completed", "canary.failed"]}}},
+      "then": {"properties": {"sequence": {"const": 2}}}
+    }
+  ]
+}
