@@ -36,6 +36,17 @@ class CanarySpec:
     argv: tuple[str, ...]
     parser_provider: str
     billing_route: str
+    spec_version: str | None = None
+    expected_cli_version: str | None = None
+    credential_route: str | None = None
+    credential_environment_names: tuple[str, ...] = ()
+    safe_environment: tuple[tuple[str, str], ...] = ()
+    hard_caps: tuple[tuple[str, str | int | float], ...] = ()
+    configuration_path: Path | None = None
+    configuration_sha256: str | None = None
+    paid_canary_eligible: bool = False
+    ineligibility_reasons: tuple[str, ...] = ()
+    contract_sha256: str | None = None
 
 
 def _sha256_bytes(value: bytes) -> str:
@@ -139,6 +150,8 @@ def _safe_spec(spec: CanarySpec) -> dict[str, Any]:
     value = asdict(spec)
     value["executable"] = str(spec.executable.resolve())
     value["argv"] = list(spec.argv)
+    if spec.configuration_path is not None:
+        value["configuration_path"] = str(spec.configuration_path.resolve())
     return value
 
 
@@ -158,6 +171,7 @@ def _failure_message(reason: str) -> str:
         "malformed_provider_record": "canary provider record parse failure",
         "nonce_mismatch": "canary nonce mismatch",
         "output_limit_exceeded": "canary output limit exceeded",
+        "launch_failure": "canary process launch failure",
         "repository_mutation": "canary repository mutation",
         "executable_integrity_mismatch": "canary executable integrity mismatch",
         "executable_changed": "canary executable changed during execution",
@@ -177,6 +191,23 @@ def run_record_only_canary(
 ) -> dict[str, Any]:
     """Run one capped invocation and persist evidence before raising on failure."""
     _validate_shape(spec)
+    provider_preflight: Mapping[str, Any] | None = None
+    if spec.spec_version is None:
+        if not spec.billing_route.startswith("synthetic-"):
+            raise CanaryError("unversioned canary specs are fixture-only")
+    else:
+        from .canary_specs import validate_canary_preflight
+
+        supplied_environment = dict(environment or {})
+        if set(supplied_environment) != set(spec.credential_environment_names):
+            raise CanaryError("provider canary credential environment is not exact")
+        provider_preflight = validate_canary_preflight(
+            spec,
+            observed_cli_version=None,
+            credential_environment=supplied_environment,
+        )
+        if provider_preflight.get("paid_canary_eligible") is not True:
+            raise CanaryError("provider canary preflight is not eligible for execution")
     if not _RUN_ID.fullmatch(run_id) or ".." in run_id:
         raise CanaryError("canary run_id is invalid")
     if not nonce or any(character.isspace() for character in nonce):
@@ -191,6 +222,10 @@ def run_record_only_canary(
     executable = spec.executable.resolve()
     if not executable.is_file() or _sha256_path(executable) != spec.executable_sha256:
         raise CanaryError("canary executable integrity mismatch")
+    before = _repository_state(repository)
+    repository_root = Path(str(before["repository_root"]))
+    if state_dir == repository_root or state_dir.is_relative_to(repository_root):
+        raise CanaryError("canary state directory must be outside the repository")
     run_dir = state_dir / "canaries" / run_id
     run_dir.mkdir(parents=True, exist_ok=False)
     os.chmod(state_dir, 0o700)
@@ -209,7 +244,6 @@ def run_record_only_canary(
     stderr_path = run_dir / "stderr.raw"
     record_path = run_dir / "canary-record.json"
     command = [str(executable), *(part.replace("{nonce}", nonce) for part in spec.argv)]
-    before = _repository_state(repository)
     _append_event(
         events_path,
         {
@@ -225,6 +259,7 @@ def run_record_only_canary(
             "payload": {
                 **_safe_spec(spec),
                 "argv": command,
+                "provider_preflight": provider_preflight,
                 "repository_state_before": before,
                 "environment_override_names": sorted((environment or {}).keys()),
             },
@@ -236,6 +271,7 @@ def run_record_only_canary(
     normalized: dict[str, Any] | None = None
     failure_reason: str | None = None
     started_ns = time.monotonic_ns()
+    output_limited = False
     child_environment = {
         "HOME": str(home_dir),
         "PATH": "/usr/bin:/bin",
@@ -243,6 +279,8 @@ def run_record_only_canary(
         "MODEL_WORKFLOW_CANARY_EVENT_LOG": str(events_path),
         "MODEL_WORKFLOW_CANARY_STATE_DIR": str(state_dir),
     }
+    if spec.spec_version is not None:
+        child_environment.update(dict(spec.safe_environment))
     if environment:
         child_environment.update(environment)
     with stdout_path.open("xb") as stdout_handle, stderr_path.open(
@@ -250,30 +288,51 @@ def run_record_only_canary(
     ) as stderr_handle:
         os.chmod(stdout_path, 0o600)
         os.chmod(stderr_path, 0o600)
-        process = subprocess.Popen(
-            command,
-            cwd=work_dir,
-            env=child_environment,
-            stdin=subprocess.DEVNULL,
-            stdout=stdout_handle,
-            stderr=stderr_handle,
-            shell=False,
-            start_new_session=True,
-        )
         try:
-            returncode = process.wait(timeout=timeout_seconds)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait(timeout=5)
+            process = subprocess.Popen(
+                command,
+                cwd=work_dir,
+                env=child_environment,
+                stdin=subprocess.DEVNULL,
+                stdout=stdout_handle,
+                stderr=stderr_handle,
+                shell=False,
+                start_new_session=True,
+            )
+        except OSError:
+            failure_reason = "launch_failure"
+        else:
+            deadline = time.monotonic() + timeout_seconds
+            while True:
+                returncode = process.poll()
+                if returncode is not None:
+                    break
+                if (
+                    stdout_path.stat().st_size > max_output_bytes
+                    or stderr_path.stat().st_size > max_output_bytes
+                ):
+                    output_limited = True
+                    os.killpg(process.pid, signal.SIGKILL)
+                    returncode = process.wait(timeout=5)
+                    break
+                if time.monotonic() >= deadline:
+                    timed_out = True
+                    os.killpg(process.pid, signal.SIGKILL)
+                    returncode = process.wait(timeout=5)
+                    break
+                time.sleep(0.01)
         stdout_handle.flush()
         stderr_handle.flush()
         os.fsync(stdout_handle.fileno())
         os.fsync(stderr_handle.fileno())
     stdout = stdout_path.read_bytes()
     stderr = stderr_path.read_bytes()
-    if timed_out:
+    if failure_reason == "launch_failure":
+        pass
+    elif timed_out:
         failure_reason = "timeout"
+    elif output_limited:
+        failure_reason = "output_limit_exceeded"
     elif returncode != 0:
         failure_reason = "nonzero_exit"
     elif len(stdout) > max_output_bytes or len(stderr) > max_output_bytes:
@@ -307,6 +366,19 @@ def run_record_only_canary(
         "provider": spec.provider,
         "requested_model": spec.requested_model,
         "billing_route": spec.billing_route,
+        "spec_version": spec.spec_version,
+        "contract_sha256": spec.contract_sha256,
+        "credential_route": spec.credential_route,
+        "credential_environment_names": list(spec.credential_environment_names),
+        "safe_environment": list(spec.safe_environment),
+        "hard_caps": list(spec.hard_caps),
+        "configuration_path": (
+            str(spec.configuration_path)
+            if spec.configuration_path is not None
+            else None
+        ),
+        "configuration_sha256": spec.configuration_sha256,
+        "provider_preflight": provider_preflight,
         "cli_version": spec.cli_version,
         "executable": str(executable),
         "executable_sha256": spec.executable_sha256,
@@ -381,6 +453,23 @@ def replay_canary(canary_record_path: Path, *, expected_sha256: str) -> dict[str
         raise CanaryError("unsupported canary record version")
     if record.get("excluded_from_benchmark") is not True:
         raise CanaryError("canary record is not excluded from benchmark scoring")
+    if record.get("spec_version") is not None:
+        preflight = record.get("provider_preflight")
+        contract_sha256 = record.get("contract_sha256")
+        if (
+            not isinstance(preflight, dict)
+            or preflight.get("identity_verified") is not True
+            or preflight.get("paid_canary_eligible") is not True
+            or preflight.get("spec_version") != record.get("spec_version")
+            or preflight.get("provider") != record.get("provider")
+            or preflight.get("requested_model") != record.get("requested_model")
+            or preflight.get("billing_route") != record.get("billing_route")
+            or preflight.get("credential_route") != record.get("credential_route")
+            or not isinstance(contract_sha256, str)
+            or not re.fullmatch(r"[0-9a-f]{64}", contract_sha256)
+            or preflight.get("contract_sha256") != contract_sha256
+        ):
+            raise CanaryError("canary provider preflight evidence is invalid")
     stdout_path = Path(str(record.get("stdout_path", "")))
     stderr_path = Path(str(record.get("stderr_path", "")))
     if (
@@ -413,7 +502,9 @@ def replay_canary(canary_record_path: Path, *, expected_sha256: str) -> dict[str
 
 
 def evaluate_canary_readiness(
-    qualification: Mapping[str, Any], canary_records: Sequence[Mapping[str, Any]]
+    qualification: Mapping[str, Any],
+    canary_records: Sequence[Mapping[str, Any]],
+    canary_specs: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Evaluate records without mutating the frozen adapter qualification."""
     required = qualification.get("required_providers")
@@ -431,6 +522,12 @@ def evaluate_canary_readiness(
         matches = by_provider.get(provider, [])
         record = matches[0] if len(matches) == 1 else {}
         normalized = record.get("normalized_record")
+        preflight = record.get("provider_preflight")
+        frozen_spec = (
+            canary_specs.get("providers", {}).get(provider, {})
+            if isinstance(canary_specs, Mapping)
+            else {}
+        )
         digest_fields = (
             "executable_sha256",
             "stdout_sha256",
@@ -443,6 +540,23 @@ def evaluate_canary_readiness(
             and record.get("excluded_from_benchmark") is True
             and record.get("replay_verified") is True
             and record.get("parser_version") == qualification.get("parser_version")
+            and canary_specs is not None
+            and canary_specs.get("status") == "frozen"
+            and canary_specs.get("paid_run_ready") is True
+            and record.get("spec_version") == canary_specs.get("version")
+            and frozen_spec.get("paid_canary_eligible") is True
+            and isinstance(frozen_spec.get("contract_sha256"), str)
+            and record.get("contract_sha256") == frozen_spec.get("contract_sha256")
+            and record.get("requested_model") == frozen_spec.get("requested_model")
+            and record.get("billing_route") == frozen_spec.get("billing_route")
+            and record.get("credential_route") == frozen_spec.get("credential_route")
+            and record.get("executable_sha256")
+            == frozen_spec.get("executable_sha256")
+            and isinstance(preflight, Mapping)
+            and preflight.get("identity_verified") is True
+            and preflight.get("paid_canary_eligible") is True
+            and preflight.get("spec_version") == record.get("spec_version")
+            and preflight.get("contract_sha256") == record.get("contract_sha256")
             and record.get("cli_version")
             == qualification.get("providers", {}).get(provider, {}).get("cli_version")
             and record.get("returncode") == 0
@@ -451,6 +565,7 @@ def evaluate_canary_readiness(
             == record.get("repository_state_after")
             and isinstance(normalized, dict)
             and normalized.get("provider") == provider
+            and normalized.get("model") == frozen_spec.get("expected_normalized_model")
             and normalized.get("parser_version") == qualification.get("parser_version")
             and all(
                 isinstance(record.get(field), str)

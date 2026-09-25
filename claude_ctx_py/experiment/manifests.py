@@ -196,6 +196,55 @@ def _validate_manifest_contract(manifest: dict[str, Any]) -> None:
                     raise ValueError(
                         f"adapter qualification for {provider} has invalid {field}"
                     )
+    elif manifest_type == "model_workflow_canary_specs":
+        builder_digest = manifest.get("builder_sha256")
+        if not isinstance(builder_digest, str) or not re.fullmatch(
+            r"[0-9a-f]{64}", builder_digest
+        ):
+            raise ValueError("canary specs builder digest is invalid")
+        required = manifest.get("required_providers")
+        providers = manifest.get("providers")
+        if not isinstance(required, list) or not required or len(set(required)) != len(
+            required
+        ):
+            raise ValueError("canary specs require unique providers")
+        if not isinstance(providers, dict) or set(providers) != set(required):
+            raise ValueError("canary specs provider set must be exact")
+        for provider in required:
+            spec = providers[provider]
+            if not isinstance(spec, dict):
+                raise ValueError(f"canary spec for {provider} is invalid")
+            for field in (
+                "builder",
+                "expected_cli_version",
+                "executable_sha256",
+                "requested_model",
+                "billing_route",
+                "credential_route",
+            ):
+                if not isinstance(spec.get(field), str) or not spec[field]:
+                    raise ValueError(f"canary spec for {provider} lacks {field}")
+            if not re.fullmatch(r"[0-9a-f]{64}", spec["executable_sha256"]):
+                raise ValueError(
+                    f"canary spec for {provider} has bad executable digest"
+                )
+            if type(spec.get("paid_canary_eligible")) is not bool:
+                raise ValueError(f"canary spec for {provider} has bad eligibility")
+            reasons = spec.get("ineligibility_reasons")
+            if spec["paid_canary_eligible"] is True:
+                for field in ("contract_sha256", "expected_normalized_model"):
+                    if not isinstance(spec.get(field), str) or not spec[field]:
+                        raise ValueError(
+                            f"eligible canary spec for {provider} lacks {field}"
+                        )
+                if not re.fullmatch(r"[0-9a-f]{64}", spec["contract_sha256"]):
+                    raise ValueError(
+                        f"eligible canary spec for {provider} has bad contract digest"
+                    )
+            if spec["paid_canary_eligible"] is False and (
+                not isinstance(reasons, list) or not reasons
+            ):
+                raise ValueError(f"canary spec for {provider} lacks blockers")
     else:
         raise ValueError(f"unsupported manifest_type: {manifest_type}")
 

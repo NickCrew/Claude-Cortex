@@ -194,3 +194,30 @@ does not provide a hard output-token or dollar cap, and generic caller-supplied
 arguments are not an authorized paid-provider interface. Provider-specific
 argument builders, runtime version checks, exact credential-route isolation,
 and a frozen pricing identity must land before a real canary is attempted.
+
+### Frozen provider preflight contracts
+
+`data/model-workflow-experiment/canary-specs-v1.json` freezes the currently
+observed CLI identities and the provider-specific preflight status. Builders
+accept semantic inputs rather than arbitrary argument vectors, seal the full
+contract with a SHA-256 digest, pin the exact executable and configuration
+content, probe the pinned executable in an isolated credential-free directory,
+and expose credential names without retaining credential values. The runner
+repeats this preflight internally before launch and rejects undeclared
+environment overrides.
+
+The current manifest deliberately leaves `paid_run_ready` false:
+
+- Claude Code is now 2.1.282, so the adapter qualification captured for 2.1.278
+  cannot be reused. Its Bedrock route also lacks a frozen exact pricing record,
+  and the CLI has no verified hard retry or turn cap.
+- Codex 0.146.0 has no verified hard output-token or dollar cap, and its JSONL
+  terminal record does not establish the resolved model identity.
+- Grok 1.0.34 has no frozen isolated configuration or bound credential route in
+  the manifest, and no verified hard dollar or account cap.
+
+These are explicit blockers, not inferred provider failures. No authenticated
+provider call is required to validate this gate. Deterministic fixtures cover
+contract mutation, version drift, credential isolation, traversal rejection,
+launch failure, timeout, output limits, repository mutation, raw evidence
+hashing, replay, scoring exclusion, and readiness binding.
