@@ -1097,6 +1097,21 @@
       "confidence": 0.82
     },
     {
+      "name": "explore-idea",
+      "path": "explore-idea",
+      "description": "Explore a vague idea, investigate alternatives, stress-test its assumptions, and recommend whether and in what form to pursue it. Use for questions such as \"is this worth doing?\", \"challenge this idea\", or \"help me turn this into something concrete\" before committing to a plan.",
+      "keywords": [
+        "challenge this idea",
+        "explore an idea",
+        "explore this idea",
+        "harden an idea",
+        "idea exploration",
+        "is this worth doing"
+      ],
+      "file_patterns": [],
+      "confidence": 0.8
+    },
+    {
       "name": "fact-checker",
       "path": "fact-checker",
       "description": "Use this skill when verifying factual claims, checking accuracy of statements, or assessing the credibility of information. Trigger phrases: 'fact-check this', 'is this true', 'verify this claim', 'check if this is accurate'. Do NOT use for subjective opinions, legal or medical advice, or claims requiring real-time data or breaking news.",

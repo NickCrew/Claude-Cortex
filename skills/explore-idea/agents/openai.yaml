@@ -1,0 +1,4 @@
+interface:
+  display_name: "Explore an Idea"
+  short_description: "Challenge an idea and shape a worthwhile next step"
+  default_prompt: "Use $explore-idea to investigate this idea, challenge its assumptions, compare alternatives, and recommend whether and how to take it further."

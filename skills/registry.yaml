@@ -7,7 +7,7 @@
 # Runtime suggestion matching uses the generated skill-index.json.
 
 schema_version: "2.0.0"
-last_updated: '2026-06-01'
+last_updated: '2026-10-30'
 categories:
   analysis:
     name: Analysis
@@ -4832,13 +4832,38 @@ skills:
     - agent-loops
     status: active
     license: MIT
+  explore-idea:
+    title: Explore an Idea
+    description: Explore a vague idea, investigate alternatives, stress-test its assumptions, and recommend whether and in what form to pursue it.
+    path: explore-idea/SKILL.md
+    authors:
+    - nferguson
+    created: '2026-10-30'
+    updated: '2026-10-30'
+    categories:
+    - analysis
+    - product
+    tags:
+    - ideation
+    - decision-making
+    - alternatives
+    - critical-thinking
+    version:
+      current: 1.0.0
+      history:
+      - version: 1.0.0
+        date: '2026-10-30'
+        notes: Initial idea exploration and judgment workflow
+    dependencies: []
+    status: active
+    license: MIT
 statistics:
-  total_skills: 154
-  active_skills: 154
+  total_skills: 155
+  active_skills: 155
   deprecated_skills: 0
   experimental_skills: 0
   by_category:
-    analysis: 38
+    analysis: 39
     architecture: 13
     design: 33
     development: 29
@@ -4848,7 +4873,7 @@ statistics:
     infrastructure: 6
     meta: 39
     operations: 6
-    product: 21
+    product: 22
     research: 20
     security: 14
     testing: 29
