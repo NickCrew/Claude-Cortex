@@ -65,7 +65,6 @@ VIEW_SHORTCUTS: Dict[str, List[ShortcutDef]] = {
         ShortcutDef("s", "Details", priority=20),
         ShortcutDef("v", "Validate", priority=21),
         ShortcutDef("^e", "Edit", priority=22),
-        ShortcutDef("S", "Bulk Select", priority=23),
     ],
     "skills": [
         ShortcutDef("Enter", "View", priority=20),

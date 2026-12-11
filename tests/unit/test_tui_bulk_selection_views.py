@@ -1,4 +1,4 @@
-"""Behavior tests for bulk selection in Agents and LLM Skills views."""
+"""Behavior tests for bulk selection in Skills and LLM Skills views."""
 
 from __future__ import annotations
 
@@ -14,7 +14,6 @@ from claude_ctx_py.core.agents import AgentGraphNode
 from claude_ctx_py.tui.dialogs import BulkSkillSelectionDialog
 from claude_ctx_py.tui.main import AgentTUI, BulkSkillOperationResult
 from claude_ctx_py.tui.widgets import AdaptiveFooter
-
 
 pytestmark = [pytest.mark.unit, pytest.mark.tui]
 
@@ -115,7 +114,7 @@ def test_configured_dialog_uses_agent_operation_copy() -> None:
     asyncio.run(exercise_dialog())
 
 
-@pytest.mark.parametrize("view", ["agents", "skills", "codex_skills"])
+@pytest.mark.parametrize("view", ["skills", "codex_skills"])
 def test_bulk_select_binding_is_enabled_in_supported_views(view: str) -> None:
     class ActionScope:
         current_view = view
@@ -128,9 +127,10 @@ def test_bulk_select_binding_is_enabled_in_supported_views(view: str) -> None:
     )
 
 
-def test_bulk_select_binding_is_disabled_outside_supported_views() -> None:
+@pytest.mark.parametrize("view", ["assets", "agents"])
+def test_bulk_select_binding_is_disabled_outside_supported_views(view: str) -> None:
     class ActionScope:
-        current_view = "assets"
+        current_view = view
 
     assert (
         AgentTUI.check_action(  # type: ignore[arg-type]
@@ -158,30 +158,6 @@ def test_plain_string_action_owner_remains_view_scoped(
     )
 
 
-def test_agents_action_opens_configured_picker() -> None:
-    app = _bare_app()
-    app.__dict__["_reactive_current_view"] = "agents"
-    dialogs: List[BulkSkillSelectionDialog] = []
-    callbacks: List[object] = []
-
-    def push_bulk_selection(dialog: BulkSkillSelectionDialog, callback: object) -> None:
-        dialogs.append(dialog)
-        callbacks.append(callback)
-
-    app._push_bulk_selection = push_bulk_selection  # type: ignore[method-assign]
-
-    app.action_bulk_select_skills()
-
-    assert dialogs[0].skills == [
-        ("inactive-agent", "Inactive Agent", False),
-        ("active-agent", "Active Agent", True),
-    ]
-    assert dialogs[0]._selection_title == "Bulk Select Agents"
-    assert dialogs[0]._enable_label == "Activate"
-    assert dialogs[0]._disable_label == "Deactivate"
-    assert callbacks == [app._handle_bulk_agent_selection]
-
-
 def test_new_bulk_views_warn_instead_of_opening_empty_picker() -> None:
     app = _bare_app()
     notices: List[tuple[str, str]] = []
@@ -193,25 +169,21 @@ def test_new_bulk_views_warn_instead_of_opening_empty_picker() -> None:
         lambda dialog, _callback: dialogs.append(dialog)
     )
 
-    app.__dict__["_reactive_current_view"] = "agents"
-    app.agents = []
-    app.action_bulk_select_skills()
-
     app.__dict__["_reactive_current_view"] = "codex_skills"
     app.skills = []
     app.provider_native_skills = []
     app.action_bulk_select_skills()
 
     assert notices == [
-        ("No agents found", "warning"),
         ("No LLM skills found", "warning"),
     ]
     assert dialogs == []
 
 
-def test_bulk_action_ignores_unsupported_view() -> None:
+@pytest.mark.parametrize("view", ["assets", "agents"])
+def test_bulk_action_ignores_unsupported_view(view: str) -> None:
     app = _bare_app()
-    app.__dict__["_reactive_current_view"] = "assets"
+    app.__dict__["_reactive_current_view"] = view
     dialogs: List[BulkSkillSelectionDialog] = []
     app._push_bulk_selection = (  # type: ignore[method-assign]
         lambda dialog, _callback: dialogs.append(dialog)
@@ -222,7 +194,7 @@ def test_bulk_action_ignores_unsupported_view() -> None:
     assert dialogs == []
 
 
-@pytest.mark.parametrize("view", ["agents", "codex_skills"])
+@pytest.mark.parametrize("view", ["skills", "codex_skills"])
 def test_new_bulk_views_respect_open_dialog_guard(view: str) -> None:
     app = _bare_app()
     app.__dict__["_reactive_current_view"] = view
@@ -235,143 +207,6 @@ def test_new_bulk_views_respect_open_dialog_guard(view: str) -> None:
     app.action_bulk_select_skills()
 
     assert dialogs == []
-
-
-def test_bulk_agent_operation_activates_deactivates_and_skips(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    app = _bare_app()
-    activated: List[str] = []
-    deactivated: List[str] = []
-
-    monkeypatch.setattr(
-        "claude_ctx_py.tui.main.agent_activate",
-        lambda name: (activated.append(name) or 0, f"activated {name}"),
-    )
-    monkeypatch.setattr(
-        "claude_ctx_py.tui.main.agent_deactivate",
-        lambda name: (deactivated.append(name) or 0, f"deactivated {name}"),
-    )
-
-    enabled = app._apply_bulk_agent_operation(
-        "enable", ["inactive-agent", "active-agent", "missing", "inactive-agent"]
-    )
-    disabled = app._apply_bulk_agent_operation(
-        "disable", ["active-agent", "inactive-agent"]
-    )
-
-    assert activated == ["Inactive Agent"]
-    assert enabled == BulkSkillOperationResult(
-        successful=1,
-        skipped=1,
-        failures=["missing: agent is no longer available"],
-    )
-    assert deactivated == ["Active Agent"]
-    assert disabled == BulkSkillOperationResult(successful=1, skipped=1, failures=[])
-
-
-def test_bulk_agent_operation_reports_clean_cli_failure(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    app = _bare_app()
-    monkeypatch.setattr(
-        "claude_ctx_py.tui.main.agent_activate",
-        lambda _name: (1, "\x1b[31mactivation failed\x1b[0m"),
-    )
-
-    result = app._apply_bulk_agent_operation("enable", ["inactive-agent"])
-
-    assert result == BulkSkillOperationResult(
-        successful=0,
-        skipped=0,
-        failures=["Inactive Agent: activation failed"],
-    )
-
-
-def test_agent_callback_refreshes_once_and_requests_restart() -> None:
-    app = _bare_app()
-    app.__dict__["_reactive_current_view"] = "agents"
-    refreshed: List[str] = []
-    restarted: List[bool] = []
-    notices: List[str] = []
-    app._apply_bulk_agent_operation = (  # type: ignore[method-assign]
-        lambda _operation, _selected: BulkSkillOperationResult(1, 1, [])
-    )
-    app.load_agents = lambda: refreshed.append("load")  # type: ignore[method-assign]
-    app.update_view = lambda: refreshed.append("view")  # type: ignore[method-assign]
-    app._show_restart_required = (  # type: ignore[method-assign]
-        lambda: restarted.append(True)
-    )
-    app.notify = (  # type: ignore[method-assign]
-        lambda message, **_kwargs: notices.append(message)
-    )
-
-    app._handle_bulk_agent_selection({"enable": ["inactive-agent", "active-agent"]})
-
-    assert refreshed == ["load", "view"]
-    assert restarted == [True]
-    assert app.status_message == "Activated 1 selected agent, 1 already active"
-    assert notices == ["Activated 1 selected agent, 1 already active"]
-
-
-def test_agent_disable_callback_uses_inactive_summary() -> None:
-    app = _bare_app()
-    app.__dict__["_reactive_current_view"] = "agents"
-    notices: List[str] = []
-    app._apply_bulk_agent_operation = (  # type: ignore[method-assign]
-        lambda _operation, _selected: BulkSkillOperationResult(1, 1, [])
-    )
-    app.load_agents = lambda: None  # type: ignore[method-assign]
-    app.update_view = lambda: None  # type: ignore[method-assign]
-    app._show_restart_required = lambda: None  # type: ignore[method-assign]
-    app.notify = (  # type: ignore[method-assign]
-        lambda message, **_kwargs: notices.append(message)
-    )
-
-    app._handle_bulk_agent_selection({"disable": ["active-agent"]})
-
-    assert app.status_message == "Deactivated 1 selected agent, 1 already inactive"
-    assert notices == ["Deactivated 1 selected agent, 1 already inactive"]
-
-
-def test_agent_callback_discards_result_after_view_switch() -> None:
-    app = _bare_app()
-    app.__dict__["_reactive_current_view"] = "skills"
-    app._bulk_skill_selection_open = True
-    applied: List[bool] = []
-    app._apply_bulk_agent_operation = (  # type: ignore[method-assign]
-        lambda *_args: applied.append(True)
-    )
-
-    app._handle_bulk_agent_selection({"enable": ["inactive-agent"]})
-
-    assert applied == []
-    assert app._bulk_skill_selection_open is False
-
-
-def test_agent_callback_does_not_refresh_without_success() -> None:
-    app = _bare_app()
-    app.__dict__["_reactive_current_view"] = "agents"
-    refreshed: List[str] = []
-    notices: List[str] = []
-    app._apply_bulk_agent_operation = (  # type: ignore[method-assign]
-        lambda *_args: BulkSkillOperationResult(0, 1, ["activation failed"])
-    )
-    app.load_agents = lambda: refreshed.append("load")  # type: ignore[method-assign]
-    app.update_view = lambda: refreshed.append("view")  # type: ignore[method-assign]
-    app._show_restart_required = (  # type: ignore[method-assign]
-        lambda: refreshed.append("restart")
-    )
-    app.notify = (  # type: ignore[method-assign]
-        lambda message, **_kwargs: notices.append(message)
-    )
-
-    app._handle_bulk_agent_selection({"enable": ["inactive-agent"]})
-
-    assert refreshed == []
-    assert notices == [
-        "Activated 0 selected agents, 1 already active; 1 failed: activation failed"
-    ]
 
 
 def test_llm_skills_action_uses_source_qualified_options(
@@ -914,9 +749,6 @@ def test_bulk_callbacks_ignore_cancel_without_side_effects() -> None:
     app._apply_bulk_skill_operation = (  # type: ignore[method-assign]
         lambda *_args: applied.append("skills")
     )
-    app._apply_bulk_agent_operation = (  # type: ignore[method-assign]
-        lambda *_args: applied.append("agents")
-    )
     app._apply_bulk_provider_skill_operation = (  # type: ignore[method-assign]
         lambda *_args: applied.append("provider")
     )
@@ -926,7 +758,6 @@ def test_bulk_callbacks_ignore_cancel_without_side_effects() -> None:
 
     for view, callback in (
         ("skills", lambda: app._handle_bulk_skill_selection(None)),
-        ("agents", lambda: app._handle_bulk_agent_selection(None)),
         (
             "codex_skills",
             lambda: app._handle_bulk_provider_skill_selection(None, "codex", {}),
@@ -1008,7 +839,7 @@ def test_bulk_success_notification_uses_information_severity() -> None:
     assert notices == [("Activated 1 selected agent", "information", 2)]
 
 
-@pytest.mark.parametrize("view", ["agents", "codex_skills"])
+@pytest.mark.parametrize("view", ["skills", "codex_skills"])
 def test_footer_shows_bulk_select_in_new_views(view: str) -> None:
     app = FooterApp()
 

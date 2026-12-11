@@ -260,7 +260,7 @@ _VIEW_SCOPED_ACTION_OWNERS: Dict[str, Union[str, FrozenSet[str]]] = {
     "output_style_deactivate": "output_styles",
     "enable_skills_by_category": "skills",
     "disable_skills_by_category": "skills",
-    "bulk_select_skills": frozenset({"agents", "skills", "codex_skills"}),
+    "bulk_select_skills": frozenset({"skills", "codex_skills"}),
 }
 
 # Multi-view actions that share a key with an Output Styles action. We only
@@ -690,7 +690,6 @@ class AgentTUI(App[None]):
                 "validate_context",
                 "edit_item",
                 "copy_definition",
-                "bulk_select_skills",
             },
             "rules": {
                 "toggle",
@@ -6607,51 +6606,6 @@ class AgentTUI(App[None]):
 
         return BulkSkillOperationResult(successful, skipped, failures)
 
-    def _apply_bulk_agent_operation(
-        self,
-        operation: Literal["enable", "disable"],
-        selected_slugs: Sequence[str],
-    ) -> BulkSkillOperationResult:
-        """Activate or deactivate selected agents."""
-        agents_by_slug = {agent.slug: agent for agent in self.agents}
-        successful = 0
-        skipped = 0
-        failures: List[str] = []
-        seen: Set[str] = set()
-
-        for slug in selected_slugs:
-            if slug in seen:
-                continue
-            seen.add(slug)
-
-            agent = agents_by_slug.get(slug)
-            if agent is None:
-                failures.append(f"{slug}: agent is no longer available")
-                continue
-
-            is_active = agent.status == "active"
-            should_be_active = operation == "enable"
-            if is_active == should_be_active:
-                skipped += 1
-                continue
-
-            if should_be_active:
-                exit_code, message = agent_activate(agent.name)
-            else:
-                exit_code, message = agent_deactivate(agent.name)
-
-            if exit_code == 0:
-                successful += 1
-            else:
-                message_lines = _strip_ansi_codes(message).splitlines()
-                clean_message = next(
-                    (line.strip() for line in message_lines if line.strip()),
-                    "unknown error",
-                )
-                failures.append(f"{agent.name}: {clean_message}")
-
-        return BulkSkillOperationResult(successful, skipped, failures)
-
     @staticmethod
     def _provider_skill_target_path(provider: SkillProvider, skill_name: str) -> Path:
         """Return the shared provider link target for one skill slug."""
@@ -6807,28 +6761,10 @@ class AgentTUI(App[None]):
             raise
 
     def action_bulk_select_skills(self) -> None:
-        """Open bulk selection for Agents, Skills, or LLM Skills."""
-        if self.current_view not in {"agents", "skills", "codex_skills"}:
+        """Open bulk selection for Skills or LLM Skills."""
+        if self.current_view not in {"skills", "codex_skills"}:
             return
         if self._bulk_skill_selection_open:
-            return
-
-        if self.current_view == "agents":
-            if not self.agents:
-                self.notify("No agents found", severity="warning", timeout=2)
-                return
-            options = [
-                (agent.slug, agent.name, agent.status == "active")
-                for agent in self.agents
-            ]
-            dialog = BulkSkillSelectionDialog(
-                options,
-                title="Bulk Select Agents",
-                item_label="agents",
-                enable_label="Activate",
-                disable_label="Deactivate",
-            )
-            self._push_bulk_selection(dialog, self._handle_bulk_agent_selection)
             return
 
         if self.current_view == "codex_skills":
@@ -6920,34 +6856,6 @@ class AgentTUI(App[None]):
         if operation_result.successful:
             self.load_skills()
             self.update_view()
-
-        self._notify_bulk_result(summary, operation_result)
-
-    def _handle_bulk_agent_selection(
-        self, result: Optional[Dict[str, List[str]]]
-    ) -> None:
-        """Apply a bulk activation operation from the Agents view."""
-        self._bulk_skill_selection_open = False
-        if self.current_view != "agents":
-            return
-        operation = self._bulk_operation_from_result(result)
-        if operation is None or result is None:
-            return
-
-        operation_result = self._apply_bulk_agent_operation(
-            operation, result[operation]
-        )
-        past_tense = "Activated" if operation == "enable" else "Deactivated"
-        agent_label = "agent" if operation_result.successful == 1 else "agents"
-        summary = f"{past_tense} {operation_result.successful} selected {agent_label}"
-        if operation_result.skipped:
-            state = "active" if operation == "enable" else "inactive"
-            summary += f", {operation_result.skipped} already {state}"
-
-        if operation_result.successful:
-            self.load_agents()
-            self.update_view()
-            self._show_restart_required()
 
         self._notify_bulk_result(summary, operation_result)
 
