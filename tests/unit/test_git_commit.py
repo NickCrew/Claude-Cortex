@@ -1314,7 +1314,10 @@ class TestGitCommitRealGit:
         _write_hook(
             repo,
             hook_name,
-            "#!/bin/sh\n" f"ps -o pgid= -p $$ | tr -d ' ' > {marker}\n" "sleep 30\n",
+            "#!/bin/sh\n"
+            f"ps -o pgid= -p $$ | tr -d ' ' > {marker}.tmp\n"
+            f"mv {marker}.tmp {marker}\n"
+            "sleep 30\n",
         )
         project_root = Path(__file__).resolve().parents[2]
         env = os.environ.copy()

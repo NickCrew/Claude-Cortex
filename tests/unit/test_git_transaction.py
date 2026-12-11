@@ -273,6 +273,7 @@ class TestCortexLockRecovery:
         assert "other-host.example" not in err
         assert lock_path.exists()
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX os.kill probe")
     def test_force_treats_permission_denied_as_live(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -293,6 +294,7 @@ class TestCortexLockRecovery:
         assert "4242" in err
         assert lock_path.exists()
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX os.kill probe")
     def test_force_refuses_unknown_owner_liveness(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

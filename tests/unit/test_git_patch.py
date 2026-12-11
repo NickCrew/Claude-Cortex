@@ -25,6 +25,11 @@ def _git(*args: str, cwd: Path, check: bool = True) -> subprocess.CompletedProce
     )
 
 
+def _write_lf(path: Path, text: str) -> None:
+    """Write *text* with LF endings on every platform."""
+    path.write_bytes(text.encode("utf-8"))
+
+
 def _init_repo(path: Path, *, enable_hooks: bool = False) -> Path:
     _git("init", "-q", cwd=path)
     _git("config", "user.email", "test@example.com", cwd=path)
@@ -43,7 +48,7 @@ def _init_repo(path: Path, *, enable_hooks: bool = False) -> Path:
 
 def _write_hook(repo: Path, name: str, body: str) -> None:
     hook = repo / ".git" / "hooks" / name
-    hook.write_text(body)
+    _write_lf(hook, body)
     hook.chmod(hook.stat().st_mode | stat.S_IEXEC)
 
 
@@ -88,7 +93,7 @@ class TestGitPatch:
     @patch(f"{_PATCH_MOD}.resolve_repo_root")
     def test_success(self, mock_root, mock_commit, tmp_path: Path) -> None:
         target = tmp_path / "file.py"
-        target.write_text("x")
+        _write_lf(target, "x")
         mock_root.return_value = (tmp_path, None)
         captured: dict[str, str] = {}
 
@@ -112,7 +117,7 @@ class TestGitPatch:
     @patch(f"{_PATCH_MOD}.resolve_repo_root")
     def test_empty_diff(self, mock_root, tmp_path: Path) -> None:
         target = tmp_path / "file.py"
-        target.write_text("x")
+        _write_lf(target, "x")
         mock_root.return_value = (tmp_path, None)
         code, msg = git_patch("fix: bug", ["file.py"], "", cwd=tmp_path)
         assert code == 1
@@ -124,7 +129,7 @@ class TestGitPatch:
         self, mock_root, mock_commit, tmp_path: Path
     ) -> None:
         target = tmp_path / "file.py"
-        target.write_text("x")
+        _write_lf(target, "x")
         mock_root.return_value = (tmp_path, None)
         mock_commit.return_value = TransactionResult(
             outcome=TransactionOutcome.RECOVERY_REQUIRED,
@@ -148,8 +153,8 @@ class TestGitPatch:
 class TestGitPatchIntegration:
     def _base_repo(self, tmp_path: Path, *, hooks: bool = False) -> Path:
         repo = _init_repo(tmp_path, enable_hooks=hooks)
-        (repo / "f.txt").write_text("line1\nline2\nline3\nline4\nline5\n")
-        (repo / "unrelated.txt").write_text("base\n")
+        _write_lf(repo / "f.txt", "line1\nline2\nline3\nline4\nline5\n")
+        _write_lf(repo / "unrelated.txt", "base\n")
         _git("add", "--", "f.txt", "unrelated.txt", cwd=repo)
         _git("commit", "-qm", "init", cwd=repo)
         return repo
@@ -157,7 +162,7 @@ class TestGitPatchIntegration:
     def test_partial_diff_commits_only_named_hunks(self, tmp_path: Path) -> None:
         repo = self._base_repo(tmp_path)
         target = repo / "f.txt"
-        target.write_text("LINE1-changed\nline2\nline3\nline4\nLINE5-changed\n")
+        _write_lf(target, "LINE1-changed\nline2\nline3\nline4\nLINE5-changed\n")
 
         code, msg = git_patch("fix: line1", ["f.txt"], _top_hunk(), cwd=repo)
 
@@ -169,13 +174,11 @@ class TestGitPatchIntegration:
 
     def test_preserves_unrelated_staging_exactly(self, tmp_path: Path) -> None:
         repo = self._base_repo(tmp_path)
-        (repo / "f.txt").write_text(
-            "LINE1-changed\nline2\nline3\nline4\nLINE5-changed\n"
-        )
+        _write_lf(repo / "f.txt", "LINE1-changed\nline2\nline3\nline4\nLINE5-changed\n")
         unrelated = repo / "unrelated.txt"
-        unrelated.write_text("staged\n")
+        _write_lf(unrelated, "staged\n")
         _git("add", "--", "unrelated.txt", cwd=repo)
-        unrelated.write_text("worktree\n")
+        _write_lf(unrelated, "worktree\n")
         before = _cached_diff(repo)
 
         code, msg = git_patch("fix: line1", ["f.txt"], _top_hunk(), cwd=repo)
@@ -188,7 +191,7 @@ class TestGitPatchIntegration:
     def test_rejects_staged_overlap_without_mutation(self, tmp_path: Path) -> None:
         repo = self._base_repo(tmp_path)
         target = repo / "f.txt"
-        target.write_text("LINE1-changed\nline2\nline3\nline4\nline5\n")
+        _write_lf(target, "LINE1-changed\nline2\nline3\nline4\nline5\n")
         _git("add", "--", "f.txt", cwd=repo)
         head_before = _head(repo)
         staged_before = _cached_diff(repo)
@@ -216,9 +219,7 @@ class TestGitPatchIntegration:
 
     def test_failed_hook_rolls_back(self, tmp_path: Path) -> None:
         repo = self._base_repo(tmp_path, hooks=True)
-        (repo / "f.txt").write_text(
-            "LINE1-changed\nline2\nline3\nline4\nLINE5-changed\n"
-        )
+        _write_lf(repo / "f.txt", "LINE1-changed\nline2\nline3\nline4\nLINE5-changed\n")
         head_before = _head(repo)
         staged_before = _cached_diff(repo)
         _write_hook(repo, "pre-commit", "#!/bin/sh\necho hook failed >&2\nexit 1\n")
@@ -233,10 +234,8 @@ class TestGitPatchIntegration:
 
     def test_hook_cannot_add_unexpected_path(self, tmp_path: Path) -> None:
         repo = self._base_repo(tmp_path, hooks=True)
-        (repo / "f.txt").write_text(
-            "LINE1-changed\nline2\nline3\nline4\nLINE5-changed\n"
-        )
-        (repo / "unrelated.txt").write_text("hook change\n")
+        _write_lf(repo / "f.txt", "LINE1-changed\nline2\nline3\nline4\nLINE5-changed\n")
+        _write_lf(repo / "unrelated.txt", "hook change\n")
         head_before = _head(repo)
         staged_before = _cached_diff(repo)
         _write_hook(repo, "pre-commit", "#!/bin/sh\ngit add -- unrelated.txt\n")
