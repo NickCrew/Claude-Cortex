@@ -35,8 +35,8 @@ SCORER_V2 = DATA_DIR / "scorer-v2.json"
 CALIBRATION_TASKS = {
     "cortex-9506b80": {
         "task_class": "documentation",
-        "accepted_revision": "d15a01c6c433f1a78baf36f6b55ef55a4cba48ef",
-        "base_revision": "7d964a0c2d10d3a92d092b0c37540424b530a9bd",
+        "accepted_revision": "48f047b4683213b152f23c2c9c376e8022e8766c",
+        "base_revision": "cad5ecbd15ba9ef637658fc7abb0f49adb340c9d",
         "artifacts": {"rules/git-rules.md"},
         "required_check_ids": {
             "ticket-format-present",
@@ -45,8 +45,8 @@ CALIBRATION_TASKS = {
     },
     "cortex-fdc77e7": {
         "task_class": "bug_investigation",
-        "accepted_revision": "817791f82b59833b8c50421ab92c326751c6e02e",
-        "base_revision": "d15a01c6c433f1a78baf36f6b55ef55a4cba48ef",
+        "accepted_revision": "eef88ff0fcf95a130b8b9369a8613f45303b3b20",
+        "base_revision": "48f047b4683213b152f23c2c9c376e8022e8766c",
         "artifacts": {"skills/grok-delegation/scripts/grok-dispatch.sh"},
         "required_check_ids": {
             "bash32-syntax",
@@ -56,8 +56,8 @@ CALIBRATION_TASKS = {
     },
     "cortex-fb191c3": {
         "task_class": "refactoring",
-        "accepted_revision": "315ce51cfd4e49b8d8a3d9d9605f26d9af636a75",
-        "base_revision": "954205643bb145540b605a9be246c5d47bb38583",
+        "accepted_revision": "6711bb33062ae29f9278b618aaf6d080b8ed73ce",
+        "base_revision": "87eccb9e23ffbffc1fa1173f19e895825303fc0d",
         "artifacts": {"skills/ai-tells-scan/SKILL.md"},
         "required_check_ids": {
             "judgment-checks-delegated",
@@ -67,8 +67,8 @@ CALIBRATION_TASKS = {
     },
     "cortex-7cd159c": {
         "task_class": "documentation",
-        "accepted_revision": "954205643bb145540b605a9be246c5d47bb38583",
-        "base_revision": "7f9cfa8056de89e401d8e1f5f9915abbd54e9db7",
+        "accepted_revision": "87eccb9e23ffbffc1fa1173f19e895825303fc0d",
+        "base_revision": "b0f078ec657869868227bdcb5b5d8c9e0f66cea7",
         "artifacts": {"skills/ai-tells-review/SKILL.md"},
         "required_check_ids": {
             "review-core-preserved",
@@ -80,8 +80,8 @@ CALIBRATION_TASKS = {
     },
     "cortex-21af6b4": {
         "task_class": "implementation_from_bounded_spec",
-        "accepted_revision": "d1d02d4efd8bfe0da152df08f84696e784dfe79a",
-        "base_revision": "9f7909f2f0173433bf37fb0fac11466a2294da2b",
+        "accepted_revision": "d2ff35b28b676a401cfb9371593daceaf2e1d862",
+        "base_revision": "f19289cad11a10c834880ea32e0cdf98d58d9ac6",
         "artifacts": {
             "skills/agent-loops/SKILL.md",
             "skills/agent-loops/justfile",
@@ -93,7 +93,7 @@ CALIBRATION_TASKS = {
 }
 
 EXPECTED_V1_DIGESTS = {
-    CORPUS_V1: "332e4dd357fa350f4e4d97fba4d4d47edd62a99eeeca401a2cf80050462b927d",
+    CORPUS_V1: "0fbcb50fbb7dc7083ee13b9a78578bda1a40f2e426d415466659730e0f3dbcce",
     SCORER_V1: "6d4cc0675b686812ccda719fc63c13230807db8fd0a33be43aa56b8222d31c0e",
 }
 

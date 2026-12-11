@@ -27,7 +27,7 @@
   "task_contracts": {
     "cortex-9506b80": {
       "task_class": "documentation",
-      "accepted_result_ref": "d15a01c6c433f1a78baf36f6b55ef55a4cba48ef",
+      "accepted_result_ref": "48f047b4683213b152f23c2c9c376e8022e8766c",
       "required_check_ids": ["ticket-format-present", "existing-branch-guidance-preserved"],
       "dimension_check_ids": {
         "required_content_present": ["ticket-format-present"],
@@ -36,7 +36,7 @@
     },
     "cortex-fdc77e7": {
       "task_class": "bug_investigation",
-      "accepted_result_ref": "817791f82b59833b8c50421ab92c326751c6e02e",
+      "accepted_result_ref": "eef88ff0fcf95a130b8b9369a8613f45303b3b20",
       "required_check_ids": ["bash32-syntax", "cycle-increments", "dispatch-flow-preserved"],
       "dimension_check_ids": {
         "runtime_syntax": ["bash32-syntax"],
@@ -46,7 +46,7 @@
     },
     "cortex-fb191c3": {
       "task_class": "refactoring",
-      "accepted_result_ref": "315ce51cfd4e49b8d8a3d9d9605f26d9af636a75",
+      "accepted_result_ref": "6711bb33062ae29f9278b618aaf6d080b8ed73ce",
       "required_check_ids": ["judgment-checks-delegated", "review-skill-named", "surface-scan-preserved"],
       "dimension_check_ids": {
         "responsibility_removed": ["judgment-checks-delegated"],
@@ -56,7 +56,7 @@
     },
     "cortex-7cd159c": {
       "task_class": "documentation",
-      "accepted_result_ref": "954205643bb145540b605a9be246c5d47bb38583",
+      "accepted_result_ref": "87eccb9e23ffbffc1fa1173f19e895825303fc0d",
       "required_check_ids": ["review-core-preserved", "reader-check", "wrong-artifact-verdict", "document-shape-family", "editing-consent-boundary"],
       "dimension_check_ids": {
         "required_content_present": ["reader-check", "wrong-artifact-verdict", "document-shape-family"],
@@ -66,7 +66,7 @@
     },
     "cortex-21af6b4": {
       "task_class": "implementation_from_bounded_spec",
-      "accepted_result_ref": "d1d02d4efd8bfe0da152df08f84696e784dfe79a",
+      "accepted_result_ref": "d2ff35b28b676a401cfb9371593daceaf2e1d862",
       "required_check_ids": ["task-rollup", "cost-per-success"],
       "dimension_check_ids": {
         "task_identity_and_outcome_rollup": ["task-rollup"],
@@ -80,5 +80,5 @@
     "refactoring": {"contract_id": "refactoring-v1", "required_dimensions": ["responsibility_removed", "replacement_boundary_explicit", "remaining_behavior_preserved"]},
     "implementation_from_bounded_spec": {"contract_id": "bounded-implementation-v1", "required_dimensions": ["task_identity_and_outcome_rollup", "cost_per_success"]}
   },
-  "content_sha256": "98ed78727b38969b5ac27d74df776c533ce1075caaa60db983c692e99bee1de3"
+  "content_sha256": "f7e19e09af4788e1a6a2eea4ee6eb00a9a44f927caf506671c3080bd728a3201"
 }

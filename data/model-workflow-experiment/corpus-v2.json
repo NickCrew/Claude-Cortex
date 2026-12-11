@@ -30,7 +30,7 @@
       "difficulty": "easy",
       "consequence": "low",
       "repository": "Cortex",
-      "base_sha": "7d964a0c2d10d3a92d092b0c37540424b530a9bd",
+      "base_sha": "cad5ecbd15ba9ef637658fc7abb0f49adb340c9d",
       "task_reference_sha256": "b5882aba7651c4c82e2004ed58c622976f68f689cbe2081747285f685c9f1741",
       "task_spec": {
         "title": "Document the ticket branch-name format",
@@ -50,7 +50,7 @@
       "difficulty": "medium",
       "consequence": "medium",
       "repository": "Cortex",
-      "base_sha": "d15a01c6c433f1a78baf36f6b55ef55a4cba48ef",
+      "base_sha": "48f047b4683213b152f23c2c9c376e8022e8766c",
       "task_reference_sha256": "9056e9e1f8e9830fe41b63af47b79e09114c83e8efaef6cf361f87118679a569",
       "task_spec": {
         "title": "Repair the Grok dispatch cycle counter on Bash 3.2",
@@ -70,7 +70,7 @@
       "difficulty": "medium",
       "consequence": "low",
       "repository": "Cortex",
-      "base_sha": "954205643bb145540b605a9be246c5d47bb38583",
+      "base_sha": "87eccb9e23ffbffc1fa1173f19e895825303fc0d",
       "task_reference_sha256": "9da7516df7cb4ee228b8bfcbf4ec42f2b1429406d4ea32e32f6858535d2f32fd",
       "task_spec": {
         "title": "Move judgment checks out of the surface scan",
@@ -90,7 +90,7 @@
       "difficulty": "medium",
       "consequence": "medium",
       "repository": "Cortex",
-      "base_sha": "7f9cfa8056de89e401d8e1f5f9915abbd54e9db7",
+      "base_sha": "b0f078ec657869868227bdcb5b5d8c9e0f66cea7",
       "task_reference_sha256": "ab3810e7dd8937dc77a016f684e486f0b76ef7c56a0a7a3793e9c2d188bee54e",
       "task_spec": {
         "title": "Add wrong-artifact detection to structural prose review",
@@ -111,7 +111,7 @@
       "difficulty": "hard",
       "consequence": "high",
       "repository": "Cortex",
-      "base_sha": "9f7909f2f0173433bf37fb0fac11466a2294da2b",
+      "base_sha": "f19289cad11a10c834880ea32e0cdf98d58d9ac6",
       "task_reference_sha256": "2ed89da9552606f45d6ded4a6e2d62886b46d8cf161074aa110a35e60b200072",
       "task_spec": {
         "title": "Record task outcomes and cost per verified success",
@@ -127,5 +127,5 @@
       }
     }
   ],
-  "content_sha256": "2de47bea0fa33aa8aeb304ecea0bc3770ecc541e0f1aeb185aa02eab6546dee8"
+  "content_sha256": "50e9810854e0a61b91aff6dd7da57b885d45944dab41c849379e3ce5c81d076a"
 }
