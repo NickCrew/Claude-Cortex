@@ -17,6 +17,7 @@ import signal
 import shutil
 import socket
 import stat
+import sys
 import tempfile
 import threading
 import uuid
@@ -348,12 +349,15 @@ def current_hostname() -> str:
 def check_pid_liveness(pid: int) -> OwnerLiveness:
     """Return whether *pid* is alive, dead, or unknown on this host.
 
-    ``os.kill(pid, 0)`` is a standard-library existence probe.  Permission
-    denial is treated as alive, process-not-found as dead, and any other
-    error as unknown.
+    On POSIX, ``os.kill(pid, 0)`` is a standard-library existence probe.
+    Permission denial is treated as alive, process-not-found as dead, and any
+    other error as unknown.  Windows uses ``OpenProcess`` instead, because
+    ``os.kill(pid, 0)`` there sends ``CTRL_C_EVENT`` to the console group.
     """
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return OwnerLiveness.UNKNOWN
+    if sys.platform == "win32":
+        return _windows_pid_liveness(pid)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -367,6 +371,47 @@ def check_pid_liveness(pid: int) -> OwnerLiveness:
             return OwnerLiveness.ALIVE
         return OwnerLiveness.UNKNOWN
     return OwnerLiveness.ALIVE
+
+
+def _windows_pid_liveness(pid: int) -> OwnerLiveness:
+    """Probe *pid* with ``OpenProcess`` and ``GetExitCodeProcess``."""
+    if sys.platform != "win32":
+        return OwnerLiveness.UNKNOWN
+    import ctypes
+    from ctypes import wintypes
+
+    process_query_limited_information = 0x1000
+    still_active = 259
+    error_access_denied = 5
+    error_invalid_parameter = 87
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+    kernel32.GetExitCodeProcess.argtypes = (
+        wintypes.HANDLE,
+        ctypes.POINTER(wintypes.DWORD),
+    )
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+
+    handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
+    if not handle:
+        error = ctypes.get_last_error()
+        if error == error_invalid_parameter:
+            return OwnerLiveness.DEAD
+        if error == error_access_denied:
+            return OwnerLiveness.ALIVE
+        return OwnerLiveness.UNKNOWN
+    try:
+        exit_code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+            return OwnerLiveness.UNKNOWN
+        if exit_code.value == still_active:
+            return OwnerLiveness.ALIVE
+        return OwnerLiveness.DEAD
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 def parse_cortex_lock_payload(raw: Any) -> Optional[CortexLockPayload]:
