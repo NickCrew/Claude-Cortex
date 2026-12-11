@@ -4857,17 +4857,109 @@ skills:
     dependencies: []
     status: active
     license: MIT
+  powershell-expert:
+    title: PowerShell Expert
+    description: 'Complete PowerShell expertise across all platforms (Windows/Linux/macOS):
+      scripts, modules, cmdlets, CI/CD automation (GitHub Actions/Azure DevOps/Bitbucket),
+      PSGallery, Azure/AWS/Microsoft 365 automation, script debugging, and security best practices.
+      Use for any PowerShell task requiring professional-grade, cross-platform scripting.'
+    path: powershell-expert/SKILL.md
+    authors:
+    - nferguson
+    created: '2026-08-08'
+    updated: '2026-08-08'
+    categories:
+    - development
+    - devops
+    tags:
+    - aws-tools
+    - azure-automation
+    - cmdlet
+    - module
+    - powershell
+    - ps1
+    - psgallery
+    - pwsh
+    version:
+      current: 1.0.0
+      history:
+      - version: 1.0.0
+        date: '2026-08-08'
+        notes: Initial registry entry for PowerShell scripting, module, and CI guidance
+    dependencies: []
+    status: active
+    license: MIT
+  powershell-review:
+    title: PowerShell Review
+    description: Audit existing PowerShell scripts and code blocks for cross-platform safety,
+      security vulnerabilities, performance issues, module hygiene, destructive-operation
+      and confirmation safety, and style violations. Produces a prioritized findings report.
+      Use when reviewing .ps1 files, CI/CD pipeline scripts, or any PowerShell code before
+      deployment.
+    path: powershell-review/SKILL.md
+    authors:
+    - nferguson
+    created: '2026-08-08'
+    updated: '2026-08-08'
+    categories:
+    - development
+    - security
+    tags: []
+    version:
+      current: 1.0.0
+      history:
+      - version: 1.0.0
+        date: '2026-08-08'
+        notes: Initial registry entry for PowerShell script audits
+    dependencies: []
+    status: active
+    license: MIT
+  risk-tiered-review:
+    title: Risk Tiered Review
+    description: Use when deciding how much review and testing a change needs before committing
+      or opening a PR. Classifies a change into Tier A (local), Tier B (behavioral), or Tier
+      C (controlled) risk, defines what a review packet contains, runs exactly one bounded
+      review pass after implementation and testing, and sets the test-balance and outside-LLM
+      policy. Trigger on "how much review does this need," "what tier is this change," "do
+      I need a review packet," "is this test enough," or before closing out a change that
+      touches auth, migrations, evidence semantics, or durable writes.
+    path: risk-tiered-review/SKILL.md
+    authors:
+    - nferguson
+    created: '2026-09-15'
+    updated: '2026-09-15'
+    categories:
+    - workflow
+    - testing
+    tags:
+    - bounded-review-pass
+    - outside-models
+    - p0-p1-findings
+    - review-packet
+    - review-scope
+    - risk-tier
+    - test-balance
+    - tier-a-tier-b-tier-c
+    version:
+      current: 1.0.0
+      history:
+      - version: 1.0.0
+        date: '2026-09-15'
+        notes: Initial registry entry for risk-tiered review and test policy
+    dependencies: []
+    status: active
+    license: MIT
 statistics:
-  total_skills: 155
-  active_skills: 155
+  total_skills: 158
+  active_skills: 158
   deprecated_skills: 0
   experimental_skills: 0
   by_category:
     analysis: 39
     architecture: 13
     design: 33
-    development: 29
-    devops: 8
+    development: 31
+    devops: 9
     documentation: 22
     experimental: 0
     infrastructure: 6
@@ -4875,7 +4967,7 @@ statistics:
     operations: 6
     product: 22
     research: 20
-    security: 14
-    testing: 29
-    workflow: 54
+    security: 15
+    testing: 30
+    workflow: 55
     writing: 17

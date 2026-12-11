@@ -244,7 +244,7 @@
     {
       "name": "atomic-commits",
       "path": "atomic-commits",
-      "description": "Use this skill when a working tree contains uncommitted changes that need to be split into a sequence of atomic commits — typically after a long session, an agent hand-off, a rebase resolution, or anytime `git status` shows mixed work that was not committed as it landed. The skill assumes the agent has fresh context and did not author most of the diff, so it treats the working tree as evidence to investigate before grouping. Optimizes for `git bisect`: each commit is the smallest buildable and deployable unit, and no smaller. Uses `git atomic commit` for file-level commits and `git atomic patch --diff` when unrelated changes share a file.",
+      "description": "Use this skill when a working tree contains uncommitted changes that need to be split into a sequence of atomic commits - typically after a long session, an agent hand-off, a rebase resolution, or anytime `git status` shows mixed work that was not committed as it landed. The skill assumes the agent has fresh context and did not author most of the diff, so it treats the working tree as evidence to investigate before grouping. Optimizes for `git bisect`: each commit is the smallest buildable and deployable unit, and no smaller. Uses `git atomic commit` for file-level commits and `git atomic patch --diff` when unrelated changes share a file.",
       "keywords": [
         "atomic commits",
         "git atomic commit",
@@ -2558,15 +2558,8 @@
     {
       "name": "test-review",
       "path": "test-review",
-      "description": "Review test quality and audit test coverage for any module. This skill should be used when reviewing existing tests, auditing test gaps, writing new tests, or when asked to assess test health. It pipelines testing standards into the audit workflow to produce a prioritized gap report. The output is a report, not code — do not write test implementations until the report is reviewed.",
-      "keywords": [
-        "review",
-        "review tests",
-        "test",
-        "test coverage",
-        "test quality",
-        "test review"
-      ],
+      "description": "Review test quality and audit coverage gaps for a module or repository. Use for test health, missing-test analysis, coverage interpretation, and prioritized remediation planning.",
+      "keywords": [],
       "file_patterns": [],
       "confidence": 0.8
     },
