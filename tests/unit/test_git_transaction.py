@@ -179,6 +179,7 @@ def _write_lock_payload(
 
 @pytest.mark.unit
 class TestPidLiveness:
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX os.kill probe")
     def test_permission_denied_is_alive(self, monkeypatch: pytest.MonkeyPatch) -> None:
         def _denied(pid: int, sig: int) -> None:
             raise PermissionError()
@@ -186,6 +187,7 @@ class TestPidLiveness:
         monkeypatch.setattr(os, "kill", _denied)
         assert check_pid_liveness(12345) is OwnerLiveness.ALIVE
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX os.kill probe")
     def test_process_not_found_is_dead(self, monkeypatch: pytest.MonkeyPatch) -> None:
         def _missing(pid: int, sig: int) -> None:
             raise ProcessLookupError()
@@ -193,6 +195,7 @@ class TestPidLiveness:
         monkeypatch.setattr(os, "kill", _missing)
         assert check_pid_liveness(12345) is OwnerLiveness.DEAD
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX os.kill probe")
     def test_unexpected_oserror_is_unknown(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
