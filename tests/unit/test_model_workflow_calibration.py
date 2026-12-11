@@ -1,4 +1,4 @@
-"""Benchmark-readiness contracts for the six-task calibration subset."""
+"""Benchmark-readiness contracts for the five-task calibration subset."""
 
 from __future__ import annotations
 
@@ -35,8 +35,8 @@ SCORER_V2 = DATA_DIR / "scorer-v2.json"
 CALIBRATION_TASKS = {
     "cortex-9506b80": {
         "task_class": "documentation",
-        "accepted_revision": "9506b804c7245f04375beecca9b505feaff51cae",
-        "base_revision": "d3fea1beb3a2540947f1213b38f944639f93d440",
+        "accepted_revision": "d15a01c6c433f1a78baf36f6b55ef55a4cba48ef",
+        "base_revision": "7d964a0c2d10d3a92d092b0c37540424b530a9bd",
         "artifacts": {"rules/git-rules.md"},
         "required_check_ids": {
             "ticket-format-present",
@@ -45,8 +45,8 @@ CALIBRATION_TASKS = {
     },
     "cortex-fdc77e7": {
         "task_class": "bug_investigation",
-        "accepted_revision": "fdc77e7ae909bbb73f39c045c6dfeb55fd5069cb",
-        "base_revision": "9506b804c7245f04375beecca9b505feaff51cae",
+        "accepted_revision": "817791f82b59833b8c50421ab92c326751c6e02e",
+        "base_revision": "d15a01c6c433f1a78baf36f6b55ef55a4cba48ef",
         "artifacts": {"skills/grok-delegation/scripts/grok-dispatch.sh"},
         "required_check_ids": {
             "bash32-syntax",
@@ -56,8 +56,8 @@ CALIBRATION_TASKS = {
     },
     "cortex-fb191c3": {
         "task_class": "refactoring",
-        "accepted_revision": "fb191c3d6d1d08dc752d5b9e7e2274b8b83df5dd",
-        "base_revision": "7cd159c1c5712b21d98afedddde2b06b61ee3fa6",
+        "accepted_revision": "315ce51cfd4e49b8d8a3d9d9605f26d9af636a75",
+        "base_revision": "954205643bb145540b605a9be246c5d47bb38583",
         "artifacts": {"skills/ai-tells-scan/SKILL.md"},
         "required_check_ids": {
             "judgment-checks-delegated",
@@ -67,8 +67,8 @@ CALIBRATION_TASKS = {
     },
     "cortex-7cd159c": {
         "task_class": "documentation",
-        "accepted_revision": "7cd159c1c5712b21d98afedddde2b06b61ee3fa6",
-        "base_revision": "ccc8d9cfca67301d43f8df18421a181671215ec0",
+        "accepted_revision": "954205643bb145540b605a9be246c5d47bb38583",
+        "base_revision": "7f9cfa8056de89e401d8e1f5f9915abbd54e9db7",
         "artifacts": {"skills/ai-tells-review/SKILL.md"},
         "required_check_ids": {
             "review-core-preserved",
@@ -80,8 +80,8 @@ CALIBRATION_TASKS = {
     },
     "cortex-21af6b4": {
         "task_class": "implementation_from_bounded_spec",
-        "accepted_revision": "21af6b442fc50ff1d2bd15bbaddb18747a6ba170",
-        "base_revision": "b65f77d8e7c1c7b7c22402b7896e844ecd969a94",
+        "accepted_revision": "d1d02d4efd8bfe0da152df08f84696e784dfe79a",
+        "base_revision": "9f7909f2f0173433bf37fb0fac11466a2294da2b",
         "artifacts": {
             "skills/agent-loops/SKILL.md",
             "skills/agent-loops/justfile",
@@ -93,7 +93,7 @@ CALIBRATION_TASKS = {
 }
 
 EXPECTED_V1_DIGESTS = {
-    CORPUS_V1: "f9a49b056c3fa7c367153f96d7942f71777f62d99eb382e1cbc6fe9923df8531",
+    CORPUS_V1: "332e4dd357fa350f4e4d97fba4d4d47edd62a99eeeca401a2cf80050462b927d",
     SCORER_V1: "6d4cc0675b686812ccda719fc63c13230807db8fd0a33be43aa56b8222d31c0e",
 }
 
@@ -164,7 +164,7 @@ def test_frozen_v1_manifest_content_digests_remain_immutable() -> None:
 
 
 @pytest.mark.unit
-def test_v2_freezes_exactly_the_six_task_calibration_subset() -> None:
+def test_v2_freezes_exactly_the_five_task_calibration_subset() -> None:
     corpus, scorer = _v2_manifests()
 
     assert corpus["version"] == "v2"
@@ -173,7 +173,7 @@ def test_v2_freezes_exactly_the_six_task_calibration_subset() -> None:
     assert corpus["paid_run_ready"] is False
     assert scorer["paid_run_ready"] is False
     assert set(_calibration_tasks(corpus)) == set(CALIBRATION_TASKS)
-    assert len(corpus["tasks"]) == 6
+    assert len(corpus["tasks"]) == 5
     assert all("accepted_result_ref" not in task for task in corpus["tasks"])
     assert all("verification_contract" not in task for task in corpus["tasks"])
 

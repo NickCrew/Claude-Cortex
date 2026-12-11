@@ -35,7 +35,7 @@ The initial corpus and scorer are in `data/model-workflow-experiment/`. Each
 manifest is canonicalized and protected by its own SHA-256 digest. Editing a
 frozen manifest without changing its version and digest fails closed.
 
-The corpus contains one deterministic local fixture and 30 replayable tasks from
+The corpus contains one deterministic local fixture and 27 replayable tasks from
 accepted Cortex history. The accepted historical patch is an oracle and source
 of objective evidence, not a rule that only the historical implementation can
 pass. The manifest is explicitly not ready for paid runs: it overrepresents one
@@ -47,7 +47,7 @@ identity, evidence integrity, repair history, and reconstruction work. It is not
 a substitute for frozen task-specific correctness rubrics.
 
 The v2 corpus and scorer are the benchmark-readiness calibration set. They keep
-v1 immutable and add six complete sanitized task specifications, exact base and
+v1 immutable and add five complete sanitized task specifications, exact base and
 accepted control revisions, allowed artifact surfaces, consequence levels, and
 task-specific required check IDs. The checks are implemented by the separately
 hashed `calibration-checks-v1.py` evaluator. The accepted historical revisions

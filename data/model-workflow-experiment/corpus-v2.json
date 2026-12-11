@@ -3,12 +3,12 @@
   "version": "v2",
   "status": "frozen",
   "frozen_at": "2026-09-19T12:00:00Z",
-  "description": "Six sanitized, replayable Cortex calibration tasks with exact revisions and independent objective verification contracts.",
-  "selection_policy": "Small historical changes across six task classes, selected for deterministic local replay and objective scoring without network or provider access.",
+  "description": "Five sanitized, replayable Cortex calibration tasks with exact revisions and independent objective verification contracts.",
+  "selection_policy": "Five small historical changes across four task classes, selected for deterministic local replay and objective scoring without network or provider access.",
   "paid_run_ready": false,
   "scope_limitations": [
     "All calibration tasks come from Cortex and cannot support cross-project or organizational generalization claims.",
-    "The calibration set measures six bounded task shapes and is too small for model ranking.",
+    "The calibration set measures five bounded task shapes and is too small for model ranking.",
     "Historical accepted revisions are positive controls, not the only acceptable implementation shape."
   ],
   "paid_run_blockers": [
@@ -30,7 +30,7 @@
       "difficulty": "easy",
       "consequence": "low",
       "repository": "Cortex",
-      "base_sha": "d3fea1beb3a2540947f1213b38f944639f93d440",
+      "base_sha": "7d964a0c2d10d3a92d092b0c37540424b530a9bd",
       "task_reference_sha256": "b5882aba7651c4c82e2004ed58c622976f68f689cbe2081747285f685c9f1741",
       "task_spec": {
         "title": "Document the ticket branch-name format",
@@ -50,7 +50,7 @@
       "difficulty": "medium",
       "consequence": "medium",
       "repository": "Cortex",
-      "base_sha": "9506b804c7245f04375beecca9b505feaff51cae",
+      "base_sha": "d15a01c6c433f1a78baf36f6b55ef55a4cba48ef",
       "task_reference_sha256": "9056e9e1f8e9830fe41b63af47b79e09114c83e8efaef6cf361f87118679a569",
       "task_spec": {
         "title": "Repair the Grok dispatch cycle counter on Bash 3.2",
@@ -70,7 +70,7 @@
       "difficulty": "medium",
       "consequence": "low",
       "repository": "Cortex",
-      "base_sha": "7cd159c1c5712b21d98afedddde2b06b61ee3fa6",
+      "base_sha": "954205643bb145540b605a9be246c5d47bb38583",
       "task_reference_sha256": "9da7516df7cb4ee228b8bfcbf4ec42f2b1429406d4ea32e32f6858535d2f32fd",
       "task_spec": {
         "title": "Move judgment checks out of the surface scan",
@@ -90,7 +90,7 @@
       "difficulty": "medium",
       "consequence": "medium",
       "repository": "Cortex",
-      "base_sha": "ccc8d9cfca67301d43f8df18421a181671215ec0",
+      "base_sha": "7f9cfa8056de89e401d8e1f5f9915abbd54e9db7",
       "task_reference_sha256": "ab3810e7dd8937dc77a016f684e486f0b76ef7c56a0a7a3793e9c2d188bee54e",
       "task_spec": {
         "title": "Add wrong-artifact detection to structural prose review",
@@ -111,7 +111,7 @@
       "difficulty": "hard",
       "consequence": "high",
       "repository": "Cortex",
-      "base_sha": "b65f77d8e7c1c7b7c22402b7896e844ecd969a94",
+      "base_sha": "9f7909f2f0173433bf37fb0fac11466a2294da2b",
       "task_reference_sha256": "2ed89da9552606f45d6ded4a6e2d62886b46d8cf161074aa110a35e60b200072",
       "task_spec": {
         "title": "Record task outcomes and cost per verified success",
@@ -127,5 +127,5 @@
       }
     }
   ],
-  "content_sha256": "2fda07e7b9f7060f3b9c4c7bb293f9288a20d298e43678189e8682c6333f674c"
+  "content_sha256": "2de47bea0fa33aa8aeb304ecea0bc3770ecc541e0f1aeb185aa02eab6546dee8"
 }

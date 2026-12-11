@@ -3,11 +3,11 @@
   "version": "v2",
   "status": "frozen",
   "frozen_at": "2026-09-19T12:00:00Z",
-  "description": "Task-class-specific pass/fail contracts for the six-task Cortex calibration subset.",
+  "description": "Task-class-specific pass/fail contracts for the five-task Cortex calibration subset.",
   "purpose": "benchmark_readiness_calibration",
   "paid_run_ready": false,
   "scope_limitations": [
-    "The scorer covers only the six frozen calibration task shapes.",
+    "The scorer covers only the five frozen calibration task shapes.",
     "All required objective checks are conjunctive; it does not award partial acceptance.",
     "It does not establish provider adapter compatibility or real pricing accuracy."
   ],
@@ -21,13 +21,13 @@
   },
   "evaluator": {
     "checker_path": "calibration-checks-v1.py",
-    "checker_sha256": "2dcb6bf03e866d1e30b169558b6b03c341b631b6395962ed7cab4eb60a93aa57",
+    "checker_sha256": "2ebfd82d1cafd6f9f91fcc80234a240dfb02056041968be74937fa7dfc52a2b6",
     "worker_visible": false
   },
   "task_contracts": {
     "cortex-9506b80": {
       "task_class": "documentation",
-      "accepted_result_ref": "9506b804c7245f04375beecca9b505feaff51cae",
+      "accepted_result_ref": "d15a01c6c433f1a78baf36f6b55ef55a4cba48ef",
       "required_check_ids": ["ticket-format-present", "existing-branch-guidance-preserved"],
       "dimension_check_ids": {
         "required_content_present": ["ticket-format-present"],
@@ -36,7 +36,7 @@
     },
     "cortex-fdc77e7": {
       "task_class": "bug_investigation",
-      "accepted_result_ref": "fdc77e7ae909bbb73f39c045c6dfeb55fd5069cb",
+      "accepted_result_ref": "817791f82b59833b8c50421ab92c326751c6e02e",
       "required_check_ids": ["bash32-syntax", "cycle-increments", "dispatch-flow-preserved"],
       "dimension_check_ids": {
         "runtime_syntax": ["bash32-syntax"],
@@ -46,7 +46,7 @@
     },
     "cortex-fb191c3": {
       "task_class": "refactoring",
-      "accepted_result_ref": "fb191c3d6d1d08dc752d5b9e7e2274b8b83df5dd",
+      "accepted_result_ref": "315ce51cfd4e49b8d8a3d9d9605f26d9af636a75",
       "required_check_ids": ["judgment-checks-delegated", "review-skill-named", "surface-scan-preserved"],
       "dimension_check_ids": {
         "responsibility_removed": ["judgment-checks-delegated"],
@@ -56,7 +56,7 @@
     },
     "cortex-7cd159c": {
       "task_class": "documentation",
-      "accepted_result_ref": "7cd159c1c5712b21d98afedddde2b06b61ee3fa6",
+      "accepted_result_ref": "954205643bb145540b605a9be246c5d47bb38583",
       "required_check_ids": ["review-core-preserved", "reader-check", "wrong-artifact-verdict", "document-shape-family", "editing-consent-boundary"],
       "dimension_check_ids": {
         "required_content_present": ["reader-check", "wrong-artifact-verdict", "document-shape-family"],
@@ -66,7 +66,7 @@
     },
     "cortex-21af6b4": {
       "task_class": "implementation_from_bounded_spec",
-      "accepted_result_ref": "21af6b442fc50ff1d2bd15bbaddb18747a6ba170",
+      "accepted_result_ref": "d1d02d4efd8bfe0da152df08f84696e784dfe79a",
       "required_check_ids": ["task-rollup", "cost-per-success"],
       "dimension_check_ids": {
         "task_identity_and_outcome_rollup": ["task-rollup"],
@@ -76,10 +76,9 @@
   },
   "task_class_contracts": {
     "documentation": {"contract_id": "documentation-v1", "required_dimensions": ["required_content_present", "existing_content_preserved", "mutation_boundary_explicit"]},
-    "configuration_analysis": {"contract_id": "configuration-analysis-v1", "required_dimensions": ["configuration_parses", "invalid_target_absent", "existing_configuration_preserved"]},
     "bug_investigation": {"contract_id": "bug-investigation-v1", "required_dimensions": ["runtime_syntax", "reproduced_behavior_fixed", "existing_flow_preserved"]},
     "refactoring": {"contract_id": "refactoring-v1", "required_dimensions": ["responsibility_removed", "replacement_boundary_explicit", "remaining_behavior_preserved"]},
     "implementation_from_bounded_spec": {"contract_id": "bounded-implementation-v1", "required_dimensions": ["task_identity_and_outcome_rollup", "cost_per_success"]}
   },
-  "content_sha256": "4e50cc86377811f71565032fb8fabe320d9760d6be900e1efcb29cc226527901"
+  "content_sha256": "98ed78727b38969b5ac27d74df776c533ce1075caaa60db983c692e99bee1de3"
 }

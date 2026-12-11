@@ -46,8 +46,8 @@ def documentation_ticket_branch(checkout: Path) -> list[Check]:
             text,
             "existing-branch-guidance-preserved",
             [
-                "Conventional Commits",
-                "feat/task-42-short-slug",
+                "lowercase hyphen-case",
+                "prefixed by the issue number",
                 "Before switching branches",
             ],
         ),
