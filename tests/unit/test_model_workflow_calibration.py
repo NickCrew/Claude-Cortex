@@ -133,6 +133,19 @@ def _write_manifest(path: Path, manifest: dict[str, Any]) -> None:
     path.write_text(json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8")
 
 
+BASH32_ONLY_TASKS = frozenset({"cortex-fdc77e7"})
+
+
+def _system_bash_major() -> int | None:
+    run = subprocess.run(
+        ["/bin/bash", "-c", 'printf %s "${BASH_VERSINFO[0]}"'],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return int(run.stdout) if run.returncode == 0 and run.stdout.isdigit() else None
+
+
 def _git(*args: str) -> str:
     result = subprocess.run(
         ["git", *args],
@@ -378,6 +391,9 @@ def test_objective_checkers_are_offline_and_discriminate_base_from_accepted(
         assert accepted["failed_check_ids"] == []
         assert accepted["missing_artifacts"] == []
         assert accepted["scope_violations"] == []
+        if task_id in BASH32_ONLY_TASKS and _system_bash_major() != 3:
+            # The base revision only fails under bash 3.2 (macOS /bin/bash).
+            continue
         assert base["acceptable"] is False, (
             f"{task_id} checker does not distinguish base from accepted"
         )
