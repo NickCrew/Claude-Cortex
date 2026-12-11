@@ -357,7 +357,7 @@ Provider selection:
 #### Usage Metrics
 
 Every provider invocation appends a row to a durable ledger outside the repository,
-so the record survives `.agents/reviews` cleanup and spans every repo the skill
+so the record survives `.cortex/reviews` cleanup and spans every repo the skill
 runs in. Rows carry tokens, cost, wall time, severity counts, verdict, and cycle.
 
 - Ledger: `~/.local/state/agent-loops/usage.jsonl`, overridable with

@@ -2,7 +2,7 @@
 """Durable usage and outcome ledger for agent-loops review cycles.
 
 Rows are appended as JSONL to a state directory outside any repository, so the
-record survives `.agents/reviews` cleanup and spans every repo the skill runs in.
+record survives `.cortex/reviews` cleanup and spans every repo the skill runs in.
 
 Resolution order for the ledger directory:
   1. AGENT_LOOPS_STATE_DIR
