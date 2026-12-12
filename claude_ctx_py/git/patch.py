@@ -61,6 +61,8 @@ def git_patch(
         suffix=".diff",
         delete=False,
         encoding="utf-8",
+        # Keep LF endings; Windows text mode would rewrite them to CRLF.
+        newline="",
         dir=temp_dir,
     )
     try:
